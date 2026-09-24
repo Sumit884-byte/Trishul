@@ -1,17 +1,31 @@
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from .agents import MockBugAgent
+from .config import ConfigError, get_settings
 from .orchestrator import ReviewOrchestrator
 from .schemas import ReviewRequest, ReviewResponse
 
+settings = get_settings()
 app = FastAPI(title="Trishul", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-orchestrator = ReviewOrchestrator([MockBugAgent()])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+orchestrator = ReviewOrchestrator()
 WEB_ROOT = Path(__file__).parents[2] / "web"
+
+
+def require_token(authorization: str | None = Header(default=None)) -> None:
+    token = get_settings().api_token
+    if not token:
+        return
+    if authorization != f"Bearer {token}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 @app.get("/api/health")
@@ -20,8 +34,16 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/reviews", response_model=ReviewResponse)
-async def create_review(request: ReviewRequest) -> ReviewResponse:
-    return await orchestrator.review(request.repository_path, request.diff_source, request.commit_range)
+async def create_review(request: ReviewRequest, _: None = Depends(require_token)) -> ReviewResponse:
+    try:
+        return await orchestrator.review(
+            request.repository_path,
+            request.diff_source,
+            request.commit_range,
+            request.pull_request,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/", include_in_schema=False)

@@ -1,18 +1,196 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Trishul — Autonomous Code Review</title>
   <style>
-    :root{font-family:Inter,ui-sans-serif,system-ui;background:#0b1020;color:#e8edf7}*{box-sizing:border-box}body{margin:0}main{max-width:1100px;margin:auto;padding:42px 24px}.eyebrow{color:#72e0c1;text-transform:uppercase;letter-spacing:.16em;font-size:12px;font-weight:700}h1{font-size:42px;margin:10px 0 8px}p{color:#9eacc4}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:28px}.card{background:#131b30;border:1px solid #263452;border-radius:14px;padding:20px}.wide{grid-column:1/-1}.meta{display:flex;gap:10px;flex-wrap:wrap}.pill{background:#202c48;border-radius:99px;padding:7px 11px;font-size:13px;color:#b9c6de}.button{background:#72e0c1;color:#07141b;border:0;border-radius:8px;padding:11px 16px;font-weight:800;cursor:pointer}.button:disabled{opacity:.5}.agent{display:flex;justify-content:space-between;border-bottom:1px solid #263452;padding:10px 0}.ok{color:#72e0c1}.finding{border-left:4px solid #f3b562;background:#1a243d;padding:14px;margin-top:12px;border-radius:8px}.finding h3{margin:0 0 7px;font-size:16px}.finding pre{white-space:pre-wrap;color:#b9c6de;font:13px ui-monospace,monospace}.high{border-color:#f07070}.muted{color:#8190aa;font-size:13px}@media(max-width:700px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}h1{font-size:32px}}
+    :root { font-family: Inter, ui-sans-serif, system-ui; background: #0b1020; color: #e8edf7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: auto; padding: 42px 24px; }
+    .eyebrow { color: #72e0c1; text-transform: uppercase; letter-spacing: .16em; font-size: 12px; font-weight: 700; }
+    h1 { font-size: 42px; margin: 10px 0 8px; }
+    h2 { margin: 0 0 12px; }
+    p { color: #9eacc4; }
+    .controls { display: grid; grid-template-columns: 1.4fr .8fr .9fr .8fr auto; gap: 12px; align-items: end; margin-top: 22px; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #9eacc4; }
+    input, select { background: #0b1020; color: #e8edf7; border: 1px solid #263452; border-radius: 8px; padding: 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 28px; }
+    .card { background: #131b30; border: 1px solid #263452; border-radius: 14px; padding: 20px; }
+    .wide { grid-column: 1 / -1; }
+    .meta { display: flex; gap: 10px; flex-wrap: wrap; }
+    .pill { background: #202c48; border-radius: 99px; padding: 7px 11px; font-size: 13px; color: #b9c6de; }
+    .button { background: #72e0c1; color: #07141b; border: 0; border-radius: 8px; padding: 11px 16px; font-weight: 800; cursor: pointer; }
+    .button:disabled { opacity: .5; cursor: default; }
+    .agent { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #263452; padding: 10px 0; }
+    .ok { color: #72e0c1; }
+    .bad { color: #f07070; }
+    .finding { border-left: 4px solid #7ea2ff; background: #1a243d; padding: 14px; margin-top: 12px; border-radius: 8px; }
+    .finding h3 { margin: 0 0 7px; font-size: 16px; }
+    .finding p, .finding .fix { white-space: pre-wrap; }
+    .high { border-color: #f07070; }
+    .medium { border-color: #f3b562; }
+    .low { border-color: #7ea2ff; }
+    .muted { color: #8190aa; font-size: 13px; }
+    .error { color: #f07070; }
+    .file { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #263452; padding: 8px 0; }
+    .diagram { white-space: pre-wrap; color: #b9c6de; font: 12px ui-monospace, monospace; }
+    a { color: #72e0c1; }
+    .span { grid-column: 1 / -1; }
+    @media (max-width: 800px) {
+      .controls, .grid { grid-template-columns: 1fr; }
+      .wide { grid-column: auto; }
+      h1 { font-size: 32px; }
+    }
   </style>
 </head>
-<body><main>
-  <div class="eyebrow">AI engineering teammate</div><h1>Trishul review</h1><p>Repository-aware pull-request analysis with evidence-backed findings.</p>
-  <button class="button" id="review">Run review</button><span id="status" class="muted" style="margin-left:12px">Ready</span>
-  <section class="grid"><div class="card" id="repo"><h2>Repository</h2><p>Run a review to inspect the repository.</p></div><div class="card"><h2>Agent activity</h2><div id="agents"><div class="agent">Repository Analysis <span>○</span></div><div class="agent">Change Understanding <span>○</span></div><div class="agent">Bug Agent <span>○</span></div><div class="agent">Verification <span>○</span></div><div class="agent">Final Review <span>○</span></div></div></div><div class="card wide" id="summary"><h2>Review summary</h2><p>No review has run yet.</p></div><div class="card wide" id="findings"><h2>Findings</h2><p>No findings yet.</p></div></section>
-</main><script>
-const $=id=>document.getElementById(id); const button=$('review');
-button.onclick=async()=>{button.disabled=true;$('status').textContent='Analyzing repository…';try{const r=await fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({diff_source:'working'})});const d=await r.json();render(d);$('status').textContent='Review complete';}catch(e){$('status').textContent='Review failed: '+e}finally{button.disabled=false}};
-function render(d){$('repo').innerHTML=`<h2>Repository</h2><div class="meta"><span class="pill">${d.repository.name}</span><span class="pill">${d.repository.branch}</span><span class="pill">${d.repository.commit||'uncommitted'}</span>${d.repository.languages.map(x=>`<span class="pill">${x}</span>`).join('')}</div><p>${d.repository.files.length} tracked files · ${d.repository.test_files.length} test files</p>`;$('summary').innerHTML=`<h2>Review summary</h2><div class="meta"><span class="pill">${d.change.files.length} changed files</span><span class="pill">${d.change.additions} additions</span><span class="pill">${d.findings.length} findings</span><span class="pill">${d.status}</span></div>`;$('findings').innerHTML='<h2>Findings</h2>'+ (d.findings.length?d.findings.map(f=>`<article class="finding ${f.severity==='high'?'high':''}"><h3>${f.severity.toUpperCase()} · ${f.category} · ${f.title}</h3><div class="muted">${f.file}:${f.line} · confidence ${Math.round(f.confidence*100)}%</div><p>${f.description}</p><pre>Evidence: ${f.evidence}\nSuggested fix: ${f.suggested_fix||'—'}</pre></article>`).join(''):'<p>No actionable findings.</p>');$('agents').innerHTML=[...d.agents,'Verification','Final Review'].map(a=>`<div class="agent">${a} <span class="ok">✓</span></div>`).join('')}
-</script></body></html>
+<body>
+<main>
+  <div class="eyebrow">AI engineering teammate</div>
+  <h1>Trishul review</h1>
+  <p>Repository-aware review of a git diff. Findings cite an added line and a concrete fix. The mock provider uses deterministic checkers; set <code>CODELENS_LLM_PROVIDER=openai</code> to send the same diff to a model.</p>
+  <form class="controls" id="form">
+    <label>Repository path
+      <input id="repoPath" placeholder="defaults to server repository">
+    </label>
+    <label>Diff
+      <select id="diffSource">
+        <option value="working">Working tree</option>
+        <option value="staged">Staged</option>
+        <option value="committed">Commit range</option>
+      </select>
+    </label>
+    <label>Commit range
+      <input id="commitRange" placeholder="HEAD~1..HEAD" disabled>
+    </label>
+    <label>API token
+      <input id="token" type="password" placeholder="only if configured" autocomplete="off">
+    </label>
+    <button class="button" id="review" type="submit">Run review</button>
+    <label class="span">Pull request
+      <input id="pullRequest" placeholder="https://github.com/owner/repo/pull/123 — each agent posts a review">
+    </label>
+  </form>
+  <p class="muted">Try <code>examples/sample_app</code> for a planted bug fixture. <span id="status">Ready</span></p>
+  <section class="grid">
+    <div class="card wide" id="walkthrough"><h2>Walkthrough</h2><p>No review has run yet.</p></div>
+    <div class="card" id="repo"><h2>Repository</h2><p>Run a review to inspect the repository.</p></div>
+    <div class="card" id="activity"><h2>Agent activity</h2><p>No review has run yet.</p></div>
+    <div class="card wide" id="summary"><h2>Review summary</h2><p>No review has run yet.</p></div>
+    <div class="card wide" id="findings"><h2>Findings</h2><p>No findings yet.</p></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const diffSource = $("diffSource");
+const commitRange = $("commitRange");
+diffSource.addEventListener("change", () => {
+  commitRange.disabled = diffSource.value !== "committed";
+});
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("review");
+  button.disabled = true;
+  $("status").textContent = "Analyzing repository…";
+  const payload = { diff_source: diffSource.value };
+  const repository = $("repoPath").value.trim();
+  if (repository) payload.repository_path = repository;
+  if (payload.diff_source === "committed") payload.commit_range = commitRange.value.trim() || "HEAD~1..HEAD";
+  const pullRequest = $("pullRequest").value.trim();
+  if (pullRequest) payload.pull_request = pullRequest;
+  const headers = { "Content-Type": "application/json" };
+  const token = $("token").value.trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    const response = await fetch("/api/reviews", { method: "POST", headers, body: JSON.stringify(payload) });
+    const body = await response.json();
+    if (!response.ok) {
+      const detail = body && (body.detail || body.message);
+      throw new Error(typeof detail === "string" ? detail : `Review failed (${response.status})`);
+    }
+    render(body);
+    const posted = body.github && body.github.reviews ? body.github.reviews.length : 0;
+    const postedLabel = posted ? ` · posted ${posted} GitHub review${posted === 1 ? "" : "s"}` : "";
+    $("status").textContent = (body.status === "completed" ? "Review complete" : `Review ${body.status}`) + postedLabel;
+  } catch (error) {
+    $("status").textContent = error.message || "Review failed";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[char]);
+}
+
+function pills(items) {
+  return items.map((item) => `<span class="pill">${esc(item)}</span>`).join("");
+}
+
+function render(review) {
+  const repo = review.repository;
+  const fileWord = repo.file_count === 1 ? "file" : "files";
+  const fileLabel = repo.files_truncated
+    ? `${repo.files.length} of ${repo.file_count} ${fileWord} shown`
+    : `${repo.file_count} ${fileWord}`;
+  $("repo").innerHTML = `<h2>Repository</h2><div class="meta">${pills([
+    repo.name,
+    repo.branch,
+    repo.commit || "uncommitted",
+    ...repo.languages,
+  ])}</div><p>${esc(fileLabel)} · ${esc(repo.test_files.length)} test files in view</p>`;
+
+  const failedAgents = new Set(
+    (review.errors || [])
+      .map((error) => error.split(":")[0])
+      .filter((name) => (review.agents || []).includes(name))
+  );
+  const agentRows = (review.agents || []).map((name) => {
+    const failed = failedAgents.has(name);
+    return `<div class="agent">${esc(name)} <span class="${failed ? "bad" : "ok"}">${failed ? "failed" : "done"}</span></div>`;
+  }).join("");
+  const verification = review.verification
+    ? `<div class="agent">Verification <span class="ok">kept ${esc(review.verification.kept)} / dropped ${esc(review.verification.dropped)}</span></div>`
+    : "";
+  $("activity").innerHTML = `<h2>Agent activity</h2>${agentRows || "<p>No agents ran.</p>"}${verification}`;
+
+  const errors = (review.errors || []).map((error) => `<p class="error">${esc(error)}</p>`).join("");
+  const github = review.github
+    ? `<p>GitHub ${esc(review.github.repository)}#${esc(review.github.pull_request)}: ${review.github.reviews.map((item) => item.url && item.url.startsWith("https://github.com/") ? `<a href="${esc(item.url)}">${esc(item.agent)}</a>` : esc(item.agent)).join(", ") || "no reviews posted"}</p>`
+    : "";
+  $("summary").innerHTML = `<h2>Review summary</h2>${github}<div class="meta">${pills([
+    `${review.change.files.length} changed files`,
+    `${review.change.additions} additions`,
+    `${review.change.deletions} deletions`,
+    `${review.findings.length} findings`,
+    review.status,
+    review.change.source,
+  ])}</div>${errors}`;
+
+  const walkthrough = review.walkthrough;
+  if (walkthrough) {
+    const files = walkthrough.files.map((file) => `<div class="file"><span>${esc(file.path)} <span class="muted">${esc(file.status)}</span></span><span class="muted">+${esc(file.additions)} / -${esc(file.deletions)} · ${esc(file.notes)}</span></div>`).join("");
+    const checks = walkthrough.checks.map((item) => `<p class="check">${item.passed ? "✓" : "○"} ${esc(item.label)}</p>`).join("");
+    const ignored = walkthrough.ignored.length ? `<p class="muted">Ignored: ${walkthrough.ignored.map(esc).join(", ")}</p>` : "";
+    const diagram = walkthrough.diagram ? `<pre class="diagram">${esc(walkthrough.diagram)}</pre>` : "";
+    $("walkthrough").innerHTML = `<h2>Walkthrough</h2><div class="meta">${pills([walkthrough.effort + " effort", walkthrough.profile + " profile"])}</div><p>${esc(walkthrough.summary)}</p>${files}${checks}${ignored}${diagram}`;
+  }
+
+  const actionable = review.findings.filter((finding) => !finding.nit);
+  const nits = review.findings.filter((finding) => finding.nit);
+  const renderFinding = (finding) => `<article class="finding ${esc(finding.severity)}"><h3>${esc(finding.severity.toUpperCase())} · ${esc(finding.category)} · ${esc(finding.title)}</h3><div class="muted">${esc(finding.agent)} · ${esc(finding.file)}:${esc(finding.line)} · confidence ${esc(Math.round(finding.confidence * 100))}%</div><p>${esc(finding.description)}</p><p class="fix">Evidence: ${esc(finding.evidence)}\nSuggested fix: ${esc(finding.suggested_fix || "—")}${finding.suggestion ? `\nSuggestion:\n${finding.suggestion}` : ""}</p></article>`;
+  const findingHtml = actionable.length ? actionable.map(renderFinding).join("") : "<p>No actionable findings.</p>";
+  const nitHtml = nits.length ? `<h2>Nitpicks</h2>${nits.map(renderFinding).join("")}` : "";
+  $("findings").innerHTML = `<h2>Findings</h2>${findingHtml}${nitHtml}`;
+}
+</script>
+</body>
+</html>
