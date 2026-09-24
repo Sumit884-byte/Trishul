@@ -103,6 +103,18 @@ def test_hunk_keeps_lines_that_start_with_plus_or_minus_runs():
     assert counts["app.py"] == [2, 1]
 
 
+def test_rename_only_spaced_paths_keep_the_destination(tmp_path):
+    init_repo(tmp_path)
+    (tmp_path / "old name.py").write_text("value = 1\n")
+    git(tmp_path, "add", "old name.py")
+    git(tmp_path, "commit", "-m", "init")
+    git(tmp_path, "mv", "old name.py", "new name.py")
+    result = DiffParser().parse(str(tmp_path), "staged")
+    assert [item.path for item in result.files] == ["new name.py"]
+    assert result.files[0].previous_path == "old name.py"
+    assert result.files[0].status == "renamed"
+
+
 def test_rename_header_with_spaces_uses_the_new_path():
     patch = (
         "diff --git a/old name.py b/new name.py\n"
@@ -207,6 +219,15 @@ def test_duplicate_findings_from_specialists_are_folded():
     assert merged == 1
     assert folded[0].agent == "Bug Agent, Security Agent"
     assert folded[0].confidence == 0.9
+    raised = merge_findings(
+        [
+            Finding(**{**shared, "agent": "Bug Agent", "severity": "medium"}),
+            Finding(**{**shared, "agent": "Security Agent", "severity": "high", "category": "security", "confidence": 0.5}),
+        ]
+    )
+    assert raised[0][0].severity == "high"
+    assert raised[0][0].category == "security"
+    assert raised[0][0].confidence == 0.5
 
 
 def test_health_endpoint():

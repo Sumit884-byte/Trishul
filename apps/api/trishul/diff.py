@@ -61,14 +61,11 @@ def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]]]:
             in_hunk = True
             loops = []
             continue
+        if raw.startswith("rename to ") and not in_hunk:
+            path = _retarget(path, counts, _rename_path(raw))
+            continue
         if raw.startswith("+++ ") and not in_hunk:
-            updated = _destination_path(raw)
-            if updated and updated != path:
-                if counts.get(path) == [0, 0]:
-                    del counts[path]
-                path = updated
-                if path not in counts:
-                    counts[path] = [0, 0]
+            path = _retarget(path, counts, _destination_path(raw))
             continue
         if not in_hunk or raw.startswith("\\"):
             continue
@@ -251,6 +248,24 @@ def _split_diff_header(line: str) -> tuple[str, str] | None:
     if not left or not right:
         return None
     return _path_from_token(left), _path_from_token(right)
+
+
+def _retarget(path: str | None, counts: dict[str, list[int]], updated: str | None) -> str | None:
+    if not updated or updated == path:
+        return path
+    if path and counts.get(path) == [0, 0]:
+        del counts[path]
+    if updated not in counts:
+        counts[updated] = [0, 0]
+    return updated
+
+
+def _rename_path(raw: str) -> str:
+    rest = raw[len("rename to ") :]
+    if rest.startswith('"'):
+        token, _remainder = _take_token(rest)
+        return _path_from_token(token) if token else ""
+    return rest.split("\t", 1)[0]
 
 
 def _destination_path(raw: str) -> str | None:

@@ -1,6 +1,8 @@
 from .agents import ReviewAgent
 from .schemas import AgentAssignment, ChangeSummary, Finding, Orchestration
 
+_SEVERITY = {"high": 0, "medium": 1, "low": 2}
+
 
 def plan(agents: list[ReviewAgent], change: ChangeSummary) -> list[AgentAssignment]:
     assignments = []
@@ -25,7 +27,8 @@ def merge_findings(findings: list[Finding]) -> tuple[list[Finding], int]:
             for part in name.split(", "):
                 if part and part not in names:
                     names.append(part)
-        grouped[key] = current.model_copy(
+        representative = item if _SEVERITY[item.severity] < _SEVERITY[current.severity] else current
+        grouped[key] = representative.model_copy(
             update={"agent": ", ".join(names), "confidence": max(current.confidence, item.confidence)}
         )
     return [grouped[key] for key in order], len(findings) - len(order)
