@@ -1,0 +1,5 @@
+# Trishul review settings. profile: chill | balanced | assertive
+profile: balanced
+ignore:
+  - coverage/**
+  - "*.snap"
