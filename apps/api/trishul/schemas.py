@@ -65,6 +65,7 @@ class ReviewRequest(BaseModel):
 class FixRequest(BaseModel):
     repository_path: str | None = None
     finding: Finding
+    review_id: str = "local-review"
 
 
 class FixResponse(BaseModel):
@@ -74,6 +75,51 @@ class FixResponse(BaseModel):
     diff: str = ""
     verification: list[str] = []
     error: str | None = None
+
+
+FixStatus = Literal["created", "previewed", "approved", "verifying", "verified", "verification_failed", "re_reviewed", "ready_to_apply", "applied_to_worktree", "discarded"]
+
+
+class CommandResult(BaseModel):
+    command: str
+    category: str
+    status: Literal["passed", "failed", "skipped", "timed_out", "unavailable"]
+    exit_code: int | None = None
+    duration: float = 0
+    output: str = ""
+
+
+class VerificationResult(BaseModel):
+    status: Literal["passed", "failed", "partial", "not_run"] = "not_run"
+    commands_run: list[CommandResult] = []
+    passed: list[str] = []
+    failed: list[str] = []
+    skipped: list[str] = []
+    duration: float = 0
+
+
+class FindingComparison(BaseModel):
+    finding: Finding
+    status: Literal["resolved", "still_present", "new", "changed", "duplicate"]
+    evidence: str
+
+
+class FixSession(BaseModel):
+    session_id: str
+    review_id: str
+    finding_id: str
+    repository_path: str
+    source_revision: str | None = None
+    workspace_path: str | None = None
+    finding: Finding
+    patch: str = ""
+    status: FixStatus = "created"
+    verification: VerificationResult | None = None
+    before_findings: list[Finding] = []
+    after_findings: list[Finding] = []
+    comparison: list[FindingComparison] = []
+    created_at: str
+    updated_at: str
 
 
 class AgentReviewPost(BaseModel):

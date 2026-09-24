@@ -3,5 +3,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .env
+.trishul/
 dist/
 node_modules/

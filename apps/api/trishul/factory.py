@@ -14,6 +14,6 @@ def build_agents(settings: Settings) -> list[ReviewAgent]:
         ]
     if settings.llm_provider == "openai":
         if not settings.openai_api_key:
-            raise ConfigError("OPENAI_API_KEY is required when CODELENS_LLM_PROVIDER=openai")
+            raise ConfigError("OPENAI_API_KEY is required when TRISHUL_LLM_PROVIDER=openai")
         return [OpenAIReviewAgent(settings)]
-    raise ConfigError(f"Unknown CODELENS_LLM_PROVIDER '{settings.llm_provider}'")
+    raise ConfigError(f"Unknown TRISHUL_LLM_PROVIDER '{settings.llm_provider}'")

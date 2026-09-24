@@ -112,8 +112,8 @@ def test_review_endpoint_reports_real_findings(tmp_path, monkeypatch):
     repo = init_repo(tmp_path / "repo")
     (repo / "app.py").write_text("def run():\n    try:\n        work()\n    except:\n        pass\n")
     git(repo, "add", "app.py")
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(tmp_path))
-    monkeypatch.setenv("CODELENS_LLM_PROVIDER", "mock")
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_LLM_PROVIDER", "mock")
     response = client.post("/api/reviews", json={"repository_path": str(repo), "diff_source": "staged"})
     assert response.status_code == 200
     body = response.json()
@@ -129,7 +129,7 @@ def test_review_endpoint_reports_real_findings(tmp_path, monkeypatch):
 
 
 def test_review_endpoint_rejects_paths_outside_the_allowed_root(monkeypatch):
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(Path.cwd()))
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(Path.cwd()))
     response = client.post("/api/reviews", json={"repository_path": "/etc"})
     assert response.status_code == 400
     assert response.json()["detail"] == "Repository path is outside the allowed root"
@@ -138,7 +138,7 @@ def test_review_endpoint_rejects_paths_outside_the_allowed_root(monkeypatch):
 def test_review_endpoint_returns_git_failure(tmp_path, monkeypatch):
     empty = tmp_path / "empty"
     empty.mkdir()
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
     response = client.post("/api/reviews", json={"repository_path": str(empty), "diff_source": "working"})
     body = response.json()
     assert response.status_code == 200
@@ -150,8 +150,8 @@ def test_review_endpoint_returns_git_failure(tmp_path, monkeypatch):
 def test_review_requires_token_when_configured(tmp_path, monkeypatch):
     repo = init_repo(tmp_path / "repo")
     git(repo, "commit", "--allow-empty", "-m", "init")
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(tmp_path))
-    monkeypatch.setenv("CODELENS_API_TOKEN", "secret")
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_API_TOKEN", "secret")
     payload = {"repository_path": str(repo), "diff_source": "working"}
     assert client.post("/api/reviews", json=payload).status_code == 401
     allowed = client.post("/api/reviews", json=payload, headers={"Authorization": "Bearer secret"})
@@ -164,8 +164,8 @@ def test_file_list_is_capped(tmp_path, monkeypatch):
         (repo / f"file{index}.py").write_text("value = 1\n")
     git(repo, "add", ".")
     git(repo, "commit", "-m", "init")
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(tmp_path))
-    monkeypatch.setenv("CODELENS_MAX_CONTEXT_FILES", "1")
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_MAX_CONTEXT_FILES", "1")
     response = client.post("/api/reviews", json={"repository_path": str(repo), "diff_source": "working"})
     body = response.json()
     assert body["repository"]["file_count"] == 3
@@ -177,7 +177,7 @@ def test_partial_status_when_one_agent_fails(tmp_path, monkeypatch):
     repo = init_repo(tmp_path / "repo")
     (repo / "app.py").write_text("def run():\n    try:\n        work()\n    except:\n        pass\n")
     git(repo, "add", "app.py")
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
 
     class BadAgent(SecurityAgent):
         name = "Bad Agent"

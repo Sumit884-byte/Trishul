@@ -42,17 +42,17 @@ def _resolve_dir(value: str) -> Path:
 
 def get_settings() -> Settings:
     load_env()
-    repository = _resolve_dir(os.environ.get("CODELENS_REPOSITORY", "."))
-    allowed = os.environ.get("CODELENS_ALLOWED_ROOT", "").strip()
+    repository = _resolve_dir(os.environ.get("TRISHUL_REPOSITORY", "."))
+    allowed = os.environ.get("TRISHUL_ALLOWED_ROOT", "").strip()
     allowed_root = _resolve_dir(allowed) if allowed else repository
     try:
-        limit = int(os.environ.get("CODELENS_MAX_CONTEXT_FILES", "12"))
+        limit = int(os.environ.get("TRISHUL_MAX_CONTEXT_FILES", "12"))
     except ValueError:
         limit = 12
     origins = [
         item.strip()
         for item in os.environ.get(
-            "CODELENS_CORS_ORIGINS",
+            "TRISHUL_CORS_ORIGINS",
             "http://127.0.0.1:8000,http://localhost:8000",
         ).split(",")
         if item.strip()
@@ -61,13 +61,13 @@ def get_settings() -> Settings:
         repository=repository,
         allowed_root=allowed_root,
         max_context_files=max(1, limit),
-        llm_provider=os.environ.get("CODELENS_LLM_PROVIDER", "mock").strip().lower() or "mock",
+        llm_provider=os.environ.get("TRISHUL_LLM_PROVIDER", "mock").strip().lower() or "mock",
         cors_origins=origins or ["http://127.0.0.1:8000"],
-        api_token=os.environ.get("CODELENS_API_TOKEN", "").strip() or None,
+        api_token=os.environ.get("TRISHUL_API_TOKEN", "").strip() or None,
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip() or None,
         openai_base_url=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"),
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
-        github_repo=os.environ.get("CODELENS_GITHUB_REPO", "").strip() or None,
+        github_repo=os.environ.get("TRISHUL_GITHUB_REPO", "").strip() or None,
     )
 
 

@@ -39,7 +39,7 @@ def parse_pull_request(value: str, fallback_repo: str | None) -> tuple[str, int]
         return f"{match.group('owner')}/{match.group('repo')}", int(match.group("number"))
     if text.isdigit():
         if not fallback_repo or not _REPO.fullmatch(fallback_repo):
-            raise GitHubError("Set CODELENS_GITHUB_REPO or a GitHub remote to review a pull request number")
+            raise GitHubError("Set TRISHUL_GITHUB_REPO or a GitHub remote to review a pull request number")
         return fallback_repo, int(text)
     raise GitHubError("Pull request must be a GitHub URL, owner/repo#123, or a pull request number")
 
