@@ -8,7 +8,8 @@ from .config import ConfigError, get_settings
 from .config import resolve_repository
 from .fixes import prepare_fix
 from .orchestrator import ReviewOrchestrator
-from .schemas import FixRequest, FixResponse, ReviewRequest, ReviewResponse
+from .schemas import FixRequest, FixResponse, FixSession, ReviewRequest, ReviewResponse
+from .workflow import FixWorkflow
 
 settings = get_settings()
 app = FastAPI(title="Trishul", version="0.1.0")
@@ -19,6 +20,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 orchestrator = ReviewOrchestrator()
+fix_workflow = FixWorkflow()
 WEB_ROOT = Path(__file__).parents[2] / "web"
 
 
@@ -54,6 +56,63 @@ def preview_fix(request: FixRequest, _: None = Depends(require_token)) -> FixRes
         repository = resolve_repository(request.repository_path, get_settings())
         return prepare_fix(repository, request.finding)
     except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fix-sessions", response_model=FixSession)
+def create_fix_session(request: FixRequest, _: None = Depends(require_token)) -> FixSession:
+    try:
+        repository = resolve_repository(request.repository_path, get_settings())
+        return fix_workflow.create(repository, request.finding, request.review_id)
+    except (ConfigError, ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/fix-sessions/{session_id}", response_model=FixSession)
+def get_fix_session(session_id: str, _: None = Depends(require_token)) -> FixSession:
+    try:
+        return fix_workflow.get(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/fix-sessions/{session_id}/approve", response_model=FixSession)
+def approve_fix_session(session_id: str, _: None = Depends(require_token)) -> FixSession:
+    try:
+        return fix_workflow.approve(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fix-sessions/{session_id}/verify", response_model=FixSession)
+def verify_fix_session(session_id: str, _: None = Depends(require_token)) -> FixSession:
+    try:
+        return fix_workflow.verify(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fix-sessions/{session_id}/rereview", response_model=FixSession)
+async def rereview_fix_session(session_id: str, _: None = Depends(require_token)) -> FixSession:
+    try:
+        return await fix_workflow.rereview(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fix-sessions/{session_id}/apply", response_model=FixSession)
+def apply_fix_session(session_id: str, _: None = Depends(require_token)) -> FixSession:
+    try:
+        return fix_workflow.apply(session_id, get_settings())
+    except (ConfigError, ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fix-sessions/{session_id}/discard", response_model=FixSession)
+def discard_fix_session(session_id: str, _: None = Depends(require_token)) -> FixSession:
+    try:
+        return fix_workflow.discard(session_id)
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 

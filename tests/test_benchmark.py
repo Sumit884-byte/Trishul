@@ -33,7 +33,7 @@ def _review(change: ChangeSummary) -> list:
 
 
 def test_sample_app_benchmark(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODELENS_LLM_PROVIDER", "mock")
+    monkeypatch.setenv("TRISHUL_LLM_PROVIDER", "mock")
     repo = init_repo(tmp_path)
     (repo / "app.py").write_text(SAMPLE.read_text())
     git(repo, "add", "app.py")

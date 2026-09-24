@@ -49,7 +49,7 @@
 <main>
   <div class="eyebrow">AI engineering teammate</div>
   <h1>Trishul review</h1>
-  <p>Repository-aware review of a git diff. Findings cite an added line and a concrete fix. The mock provider uses deterministic checkers; set <code>CODELENS_LLM_PROVIDER=openai</code> to send the same diff to a model.</p>
+  <p>Repository-aware review of a git diff. Findings cite an added line and a concrete fix. The mock provider uses deterministic checkers; set <code>TRISHUL_LLM_PROVIDER=openai</code> to send the same diff to a model.</p>
   <form class="controls" id="form">
     <label>Repository path
       <input id="repoPath" placeholder="defaults to server repository">
@@ -206,13 +206,63 @@ function render(review) {
 async function previewFix(finding) {
   $("status").textContent = "Preparing isolated fix…";
   try {
-    const response = await fetch("/api/fixes/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository_path: $("repoPath").value.trim() || null, finding }) });
+    const response = await fetch("/api/fix-sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository_path: $("repoPath").value.trim() || null, finding }) });
     const body = await response.json();
     if (!response.ok) throw new Error(body.detail || "Fix preview failed");
     $("fixPreview").hidden = false;
-    $("fixPreviewText").textContent = body.status + "\n" + body.verification.join("; ") + (body.error ? "\n" + body.error : "") + (body.diff ? "\n\n" + body.diff : "");
-    $("status").textContent = body.status === "verified" ? "Isolated fix verified" : "Fix preview failed";
+    $("fixPreviewText").textContent = "PREVIEWED\n\n" + body.patch;
+    const approve = document.createElement("button");
+    approve.className = "button";
+    approve.textContent = "Approve & Verify";
+    approve.onclick = () => approveAndVerify(body.session_id);
+    $("fixPreview").appendChild(approve);
+    $("status").textContent = "Fix preview ready for approval";
   } catch (error) { $("status").textContent = error.message || "Fix preview failed"; }
+}
+
+async function approveAndVerify(sessionId) {
+  $("status").textContent = "Verifying approved fix…";
+  try {
+    let response = await fetch("/api/fix-sessions/" + sessionId + "/approve", { method: "POST" });
+    if (!response.ok) throw new Error("Fix approval failed");
+    response = await fetch("/api/fix-sessions/" + sessionId + "/verify", { method: "POST" });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail || "Verification failed");
+    $("fixPreviewText").textContent = body.status + "\n" + JSON.stringify(body.verification, null, 2);
+    $("status").textContent = body.status === "verified" ? "Fix verified; ready for re-review" : "Verification did not pass";
+    if (body.status === "verified") {
+      const button = document.createElement("button");
+      button.className = "button";
+      button.textContent = "Re-review isolated fix";
+      button.onclick = () => rereviewSession(sessionId);
+      $("fixPreview").appendChild(button);
+    }
+  } catch (error) { $("status").textContent = error.message || "Verification failed"; }
+}
+
+async function rereviewSession(sessionId) {
+  $("status").textContent = "Re-reviewing isolated workspace…";
+  try {
+    const response = await fetch("/api/fix-sessions/" + sessionId + "/rereview", { method: "POST" });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail || "Re-review failed");
+    $("fixPreviewText").textContent = body.status + "\n" + JSON.stringify(body.comparison, null, 2);
+    if (body.status === "ready_to_apply") {
+      const apply = document.createElement("button");
+      apply.className = "button";
+      apply.textContent = "Apply verified patch to working tree";
+      apply.onclick = () => applySession(sessionId);
+      $("fixPreview").appendChild(apply);
+    }
+    $("status").textContent = body.status === "ready_to_apply" ? "Fix resolved and ready to apply" : "Re-review complete";
+  } catch (error) { $("status").textContent = error.message || "Re-review failed"; }
+}
+
+async function applySession(sessionId) {
+  if (!window.confirm("Apply this verified patch to your working tree?")) return;
+  const response = await fetch("/api/fix-sessions/" + sessionId + "/apply", { method: "POST" });
+  const body = await response.json();
+  $("status").textContent = response.ok ? "Verified patch applied to working tree" : (body.detail || "Apply failed");
 }
 </script>
 </body>

@@ -108,7 +108,7 @@ def test_publisher_posts_one_review_per_agent():
 
 
 def test_orchestrator_publishes_each_successful_agent(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODELENS_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
     repo = init_repo(tmp_path / "repo")
     change = change_from_patch(_patch(), "acme/app#7")
     snapshot = PullRequestSnapshot(
