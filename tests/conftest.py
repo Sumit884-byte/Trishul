@@ -2,6 +2,25 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
+from apps.api.trishul import config
+
+
+@pytest.fixture(autouse=True)
+def _isolated_env(monkeypatch):
+    monkeypatch.setattr(config, "_ENV_LOADED", True)
+    for key in (
+        "TRISHUL_API_TOKEN",
+        "TRISHUL_LLM_PROVIDER",
+        "TRISHUL_GITHUB_REPO",
+        "TRISHUL_MAX_CONTEXT_FILES",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_MODEL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()

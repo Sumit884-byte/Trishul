@@ -23,7 +23,8 @@
     .pill { background: #202c48; border-radius: 99px; padding: 7px 11px; font-size: 13px; color: #b9c6de; }
     .button { background: #72e0c1; color: #07141b; border: 0; border-radius: 8px; padding: 11px 16px; font-weight: 800; cursor: pointer; }
     .button:disabled { opacity: .5; cursor: default; }
-    .agent { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #263452; padding: 10px 0; }
+    .agent { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid #263452; padding: 10px 0; }
+    .row { display: flex; justify-content: space-between; gap: 12px; }
     .ok { color: #72e0c1; }
     .bad { color: #f07070; }
     .finding { border-left: 4px solid #7ea2ff; background: #1a243d; padding: 14px; margin-top: 12px; border-radius: 8px; }
@@ -154,10 +155,18 @@ function render(review) {
       .map((error) => error.split(":")[0])
       .filter((name) => (review.agents || []).includes(name))
   );
-  const agentRows = (review.agents || []).map((name) => {
-    const failed = failedAgents.has(name);
-    return `<div class="agent">${esc(name)} <span class="${failed ? "bad" : "ok"}">${failed ? "failed" : "done"}</span></div>`;
-  }).join("");
+  const orchestration = review.orchestration;
+  const agentRows = orchestration
+    ? `<p>${esc(orchestration.summary)}</p>` + orchestration.assignments.map((item) => {
+        const failed = item.selected && failedAgents.has(item.agent);
+        const label = !item.selected ? "skipped" : failed ? "failed" : "done";
+        const tone = !item.selected ? "muted" : failed ? "bad" : "ok";
+        return `<div class="agent"><div class="row"><span>${esc(item.agent)}</span><span class="${tone}">${label}</span></div><div class="muted">${esc(item.reason)}</div></div>`;
+      }).join("")
+    : (review.agents || []).map((name) => {
+        const failed = failedAgents.has(name);
+        return `<div class="agent"><div class="row"><span>${esc(name)}</span><span class="${failed ? "bad" : "ok"}">${failed ? "failed" : "done"}</span></div></div>`;
+      }).join("");
   const verification = review.verification
     ? `<div class="agent">Verification <span class="ok">kept ${esc(review.verification.kept)} / dropped ${esc(review.verification.dropped)}</span></div>`
     : "";
@@ -187,7 +196,7 @@ function render(review) {
 
   const actionable = review.findings.filter((finding) => !finding.nit);
   const nits = review.findings.filter((finding) => finding.nit);
-  const renderFinding = (finding) => `<article class="finding ${esc(finding.severity)}"><h3>${esc(finding.severity.toUpperCase())} · ${esc(finding.category)} · ${esc(finding.title)}</h3><div class="muted">${esc(finding.agent)} · ${esc(finding.file)}:${esc(finding.line)} · confidence ${esc(Math.round(finding.confidence * 100))}%</div><p>${esc(finding.description)}</p><p class="fix">Evidence: ${esc(finding.evidence)}\nSuggested fix: ${esc(finding.suggested_fix || "—")}${finding.suggestion ? `\nSuggestion:\n${finding.suggestion}` : ""}</p></article>`;
+  const renderFinding = (finding) => `<article class="finding ${esc(finding.severity)}"><h3>${esc(finding.severity.toUpperCase())} · ${esc(finding.category)} · ${esc(finding.title)}</h3><div class="muted">${esc(finding.agent)} · ${esc(finding.file)}:${esc(finding.line)} · confidence ${esc(Math.round(finding.confidence * 100))}%</div><p>${esc(finding.description)}</p><p class="fix">Evidence: ${esc(finding.evidence)}\nSuggested fix: ${esc(finding.suggested_fix || "—")}${finding.suggestion ? `\nSuggestion:\n${esc(finding.suggestion)}` : ""}</p></article>`;
   const findingHtml = actionable.length ? actionable.map(renderFinding).join("") : "<p>No actionable findings.</p>";
   const nitHtml = nits.length ? `<h2>Nitpicks</h2>${nits.map(renderFinding).join("")}` : "";
   $("findings").innerHTML = `<h2>Findings</h2>${findingHtml}${nitHtml}`;

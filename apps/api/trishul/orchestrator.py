@@ -5,6 +5,7 @@ from .config import ConfigError, get_settings, resolve_repository
 from .diff import DiffError, DiffParser
 from .factory import build_agents
 from .github import GitHubClient, GitHubError, PullRequestSnapshot
+from .orchestration import build_orchestration, merge_findings, plan
 from .repository import RepositoryAnalyzer, public_repository
 from .reviewconfig import apply_ignores, load_review_config
 from .schemas import ChangeSummary, RepositorySummary, ReviewResponse
@@ -55,27 +56,32 @@ class ReviewOrchestrator:
         except ConfigError as exc:
             return self._failed(repository, change.source, [str(exc)], settings.max_context_files, change)
 
-        results = await asyncio.gather(*(agent.review(repository, change) for agent in agents), return_exceptions=True)
+        assignments = plan(agents, change)
+        selected = [agent for agent, assignment in zip(agents, assignments) if assignment.selected]
+        results = await asyncio.gather(*(agent.review(repository, change) for agent in selected), return_exceptions=True)
         findings = []
         errors = []
         successful: list[str] = []
-        for agent, result in zip(agents, results):
+        for agent, result in zip(selected, results):
             if isinstance(result, Exception):
                 errors.append(f"{agent.name}: {result}")
             else:
                 successful.append(agent.name)
                 findings.extend(item.model_copy(update={"agent": agent.name}) for item in result)
         verified, verification = verify_findings(findings, change)
+        verified, merged = merge_findings(verified)
+        reported = verified
         if config.profile == "chill":
-            verified = [item for item in verified if item.severity == "high"]
-        verified = [
+            reported = [item for item in reported if item.severity == "high"]
+        reported = [
             item.model_copy(update={"nit": item.severity == "low" and config.profile != "assertive"})
-            for item in verified
+            for item in reported
         ]
         walkthrough = build_walkthrough(change, verified, ignored, config.profile)
+        orchestration = build_orchestration(assignments, reported, merged)
         if change.truncated:
             errors.append("Diff patch was truncated before review.")
-        verified.sort(key=lambda item: ({"high": 0, "medium": 1, "low": 2}[item.severity], -item.confidence))
+        reported.sort(key=lambda item: ({"high": 0, "medium": 1, "low": 2}[item.severity], -item.confidence))
         github_publish = None
         if snapshot is not None and successful:
             try:
@@ -83,7 +89,7 @@ class ReviewOrchestrator:
                     self.github.publish,
                     snapshot,
                     successful,
-                    verified,
+                    reported,
                     walkthrough,
                     config.profile,
                 )
@@ -92,7 +98,7 @@ class ReviewOrchestrator:
                 errors.append(str(exc))
         if errors and not any(not message.startswith("Diff patch") for message in errors):
             status = "completed"
-        elif errors and (verified or successful):
+        elif errors and (reported or successful):
             status = "partial"
         elif errors:
             status = "failed"
@@ -102,12 +108,13 @@ class ReviewOrchestrator:
             repository=public_repository(repository, settings.max_context_files),
             change=change,
             status=status,
-            findings=verified,
-            agents=[agent.name for agent in agents],
+            findings=reported,
+            agents=[agent.name for agent in selected],
             errors=errors,
             verification=verification,
             github=github_publish,
             walkthrough=walkthrough,
+            orchestration=orchestration,
         )
 
     def _failed(

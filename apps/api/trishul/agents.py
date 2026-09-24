@@ -11,6 +11,9 @@ from .schemas import ChangeSummary, Finding, RepositorySummary
 class ReviewAgent(ABC):
     name: str
 
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        return True, "Named for this review"
+
     @abstractmethod
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         raise NotImplementedError
@@ -298,12 +301,22 @@ def _finding(rule: Rule, line: AddedLine) -> Finding:
 class BugAgent(ReviewAgent):
     name = "Bug Agent"
 
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        if _covers(change, BUG_RULES):
+            return True, "Added lines use a language this agent checks for bugs"
+        return False, "No added line uses a language this agent checks for bugs"
+
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         return _findings_for(change, BUG_RULES)
 
 
 class SecurityAgent(ReviewAgent):
     name = "Security Agent"
+
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        if _covers(change, SECURITY_RULES):
+            return True, "Added lines use a language this agent checks for security issues"
+        return False, "No added line uses a language this agent checks for security issues"
 
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         return _findings_for(change, SECURITY_RULES)
@@ -312,12 +325,24 @@ class SecurityAgent(ReviewAgent):
 class PerformanceAgent(ReviewAgent):
     name = "Performance Agent"
 
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        suffixes = _rule_suffixes(PERFORMANCE_RULES)
+        if any(line.in_loop and Path(line.path).suffix.lower() in suffixes for line in added_lines(change.patch)):
+            return True, "An added line inside a loop matches the performance checks"
+        return False, "No added line inside a loop matches the performance checks"
+
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         return _findings_for(change, PERFORMANCE_RULES)
 
 
 class MaintainabilityAgent(ReviewAgent):
     name = "Maintainability Agent"
+
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        large = [item.path for item in change.files if item.additions >= _LARGE_CHANGE]
+        if large:
+            return True, "A changed file adds enough lines to review its size"
+        return False, "No changed file adds 300 or more lines"
 
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         findings = []
@@ -344,12 +369,15 @@ class MaintainabilityAgent(ReviewAgent):
 class TestGapAgent(ReviewAgent):
     name = "Test Agent"
 
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        if not _source_changes(change):
+            return False, "No source file with additions is in this diff"
+        if any(_is_test_path(item.path) for item in change.files):
+            return False, "A test file is already in this diff"
+        return True, "Source changed and the diff does not include a test file"
+
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
-        sources = [
-            item
-            for item in change.files
-            if item.additions > 0 and Path(item.path).suffix.lower() in _CODE and not _is_test_path(item.path)
-        ]
+        sources = _source_changes(change)
         if not sources or any(_is_test_path(item.path) for item in change.files):
             return []
         target = sources[0]
@@ -367,6 +395,31 @@ class TestGapAgent(ReviewAgent):
                 suggested_fix="Add or update a regression test that fails before the fix and passes after it.",
             )
         ]
+
+
+def _rule_suffixes(rules: list[Rule]) -> set[str]:
+    suffixes: set[str] = set()
+    for rule in rules:
+        suffixes.update(rule.suffixes)
+    return suffixes
+
+
+def _changed_suffixes(change: ChangeSummary) -> set[str]:
+    suffixes = {Path(item.path).suffix.lower() for item in change.files}
+    suffixes.update(Path(line.path).suffix.lower() for line in added_lines(change.patch))
+    return suffixes
+
+
+def _covers(change: ChangeSummary, rules: list[Rule]) -> bool:
+    return bool(_changed_suffixes(change) & _rule_suffixes(rules))
+
+
+def _source_changes(change: ChangeSummary) -> list:
+    return [
+        item
+        for item in change.files
+        if item.additions > 0 and Path(item.path).suffix.lower() in _CODE and not _is_test_path(item.path)
+    ]
 
 
 def _is_test_path(path: str) -> bool:
