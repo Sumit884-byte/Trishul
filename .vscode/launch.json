@@ -1,0 +1,1 @@
+{"version":"0.2.0","configurations":[{"name":"CodeLens API","type":"debugpy","request":"launch","module":"uvicorn","args":["apps.api.codelens.main:app","--reload"],"jinja":true}]}

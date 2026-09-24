@@ -1,0 +1,1 @@
+{"version":"2.0.0","tasks":[{"label":"Start CodeLens API","type":"shell","command":"python -m uvicorn apps.api.codelens.main:app --reload","problemMatcher":[]},{"label":"Run tests","type":"shell","command":"pytest","problemMatcher":[]}]}
