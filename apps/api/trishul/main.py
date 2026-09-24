@@ -5,8 +5,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from .config import ConfigError, get_settings
+from .config import resolve_repository
+from .fixes import prepare_fix
 from .orchestrator import ReviewOrchestrator
-from .schemas import ReviewRequest, ReviewResponse
+from .schemas import FixRequest, FixResponse, ReviewRequest, ReviewResponse
 
 settings = get_settings()
 app = FastAPI(title="Trishul", version="0.1.0")
@@ -42,6 +44,15 @@ async def create_review(request: ReviewRequest, _: None = Depends(require_token)
             request.commit_range,
             request.pull_request,
         )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fixes/preview", response_model=FixResponse)
+def preview_fix(request: FixRequest, _: None = Depends(require_token)) -> FixResponse:
+    try:
+        repository = resolve_repository(request.repository_path, get_settings())
+        return prepare_fix(repository, request.finding)
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

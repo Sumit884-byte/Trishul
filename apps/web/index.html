@@ -78,6 +78,7 @@
     <div class="card" id="repo"><h2>Repository</h2><p>Run a review to inspect the repository.</p></div>
     <div class="card" id="activity"><h2>Agent activity</h2><p>No review has run yet.</p></div>
     <div class="card wide" id="summary"><h2>Review summary</h2><p>No review has run yet.</p></div>
+    <div class="card wide" id="fixPreview" hidden><h2>Pre-PR fix preview</h2><pre class="diagram" id="fixPreviewText"></pre></div>
     <div class="card wide" id="findings"><h2>Findings</h2><p>No findings yet.</p></div>
   </section>
 </main>
@@ -190,6 +191,28 @@ function render(review) {
   const findingHtml = actionable.length ? actionable.map(renderFinding).join("") : "<p>No actionable findings.</p>";
   const nitHtml = nits.length ? `<h2>Nitpicks</h2>${nits.map(renderFinding).join("")}` : "";
   $("findings").innerHTML = `<h2>Findings</h2>${findingHtml}${nitHtml}`;
+  const renderedFindings = [...actionable, ...nits];
+  document.querySelectorAll(".finding").forEach((card, index) => {
+    const finding = renderedFindings[index];
+    if (!finding || !finding.suggestion) return;
+    const button = document.createElement("button");
+    button.className = "button fix-button";
+    button.textContent = "Prepare isolated fix";
+    button.addEventListener("click", () => previewFix(finding));
+    card.appendChild(button);
+  });
+}
+
+async function previewFix(finding) {
+  $("status").textContent = "Preparing isolated fix…";
+  try {
+    const response = await fetch("/api/fixes/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository_path: $("repoPath").value.trim() || null, finding }) });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail || "Fix preview failed");
+    $("fixPreview").hidden = false;
+    $("fixPreviewText").textContent = body.status + "\n" + body.verification.join("; ") + (body.error ? "\n" + body.error : "") + (body.diff ? "\n\n" + body.diff : "");
+    $("status").textContent = body.status === "verified" ? "Isolated fix verified" : "Fix preview failed";
+  } catch (error) { $("status").textContent = error.message || "Fix preview failed"; }
 }
 </script>
 </body>

@@ -62,6 +62,20 @@ class ReviewRequest(BaseModel):
     pull_request: str | None = None
 
 
+class FixRequest(BaseModel):
+    repository_path: str | None = None
+    finding: Finding
+
+
+class FixResponse(BaseModel):
+    status: Literal["verified", "failed"]
+    file: str
+    line: int
+    diff: str = ""
+    verification: list[str] = []
+    error: str | None = None
+
+
 class AgentReviewPost(BaseModel):
     agent: str
     url: str | None = None

@@ -44,6 +44,8 @@ Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pu
 
 `.trishul.yml` sets `profile` to `chill` (high severity only), `balanced` (low-severity notes stay in the walkthrough), or `assertive` (nits are inline comments). `ignore` adds path globs on top of the default lockfile and generated-file skips.
 
+Before opening a pull request, run the local review and click **Prepare isolated fix** on a high-confidence finding with a generated suggestion. Trishul applies it to a temporary copy, runs a safe syntax check, and shows the unified diff. Your working tree is never modified. The API is also available at `POST /api/fixes/preview`.
+
 ## Tests
 
 ```powershell
