@@ -5,12 +5,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.api.trishul.agents import BugAgent, SecurityAgent
-from apps.api.trishul.diff import DiffError, DiffParser, added_lines
+from apps.api.trishul.agents import BugAgent, PerformanceAgent, SecurityAgent
+from apps.api.trishul.orchestration import merge_findings
+from apps.api.trishul.diff import DiffError, DiffParser, _MAX_UNTRACKED_BYTES, added_lines, change_from_patch, parse_unified
 from apps.api.trishul.main import app
 from apps.api.trishul.orchestrator import ReviewOrchestrator
 from apps.api.trishul.providers import OpenAIReviewAgent
-from apps.api.trishul.schemas import ChangeSummary, RepositorySummary
+from apps.api.trishul.schemas import ChangeSummary, Finding, RepositorySummary
 from apps.api.trishul.config import Settings
 from tests.conftest import git, init_repo
 
@@ -39,6 +40,7 @@ def test_diff_parser_keeps_paths_with_spaces(tmp_path):
     git(tmp_path, "add", "foo bar.py")
     result = DiffParser().parse(str(tmp_path), "staged")
     assert result.files[0].path == "foo bar.py"
+    assert added_lines(result.patch)[0].path == "foo bar.py"
     assert added_lines(result.patch)[0].text == "value = 1"
 
 
@@ -86,6 +88,70 @@ def test_diff_parser_rejects_option_like_ranges(tmp_path):
         DiffParser().parse(str(tmp_path), "committed", "--output=/tmp/trishul")
 
 
+def test_hunk_keeps_lines_that_start_with_plus_or_minus_runs():
+    patch = (
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n"
+        "+++ b/app.py\n"
+        "@@ -1,3 +1,3 @@\n"
+        "--- comment\n"
+        "+++count\n"
+        "+after\n"
+    )
+    added, counts = parse_unified(patch)
+    assert [(line.line, line.text) for line in added] == [(1, "++count"), (2, "after")]
+    assert counts["app.py"] == [2, 1]
+
+
+def test_rename_only_spaced_paths_keep_the_destination(tmp_path):
+    init_repo(tmp_path)
+    (tmp_path / "old name.py").write_text("value = 1\n")
+    git(tmp_path, "add", "old name.py")
+    git(tmp_path, "commit", "-m", "init")
+    git(tmp_path, "mv", "old name.py", "new name.py")
+    result = DiffParser().parse(str(tmp_path), "staged")
+    assert [item.path for item in result.files] == ["new name.py"]
+    assert result.files[0].previous_path == "old name.py"
+    assert result.files[0].status == "renamed"
+
+
+def test_rename_header_with_spaces_uses_the_new_path():
+    patch = (
+        "diff --git a/old name.py b/new name.py\n"
+        "--- a/old name.py\n"
+        "+++ b/new name.py\t\n"
+        "@@ -1 +1 @@\n"
+        "-value = 1\n"
+        "+value = 2\n"
+    )
+    added, counts = parse_unified(patch)
+    assert added[0].path == "new name.py"
+    assert added[0].line == 1
+    assert list(counts) == ["new name.py"]
+
+
+def test_untracked_read_stops_at_the_byte_cap(tmp_path):
+    init_repo(tmp_path)
+    git(tmp_path, "commit", "--allow-empty", "-m", "init")
+    line = b"x\n"
+    (tmp_path / "big.py").write_bytes(line * ((_MAX_UNTRACKED_BYTES // len(line)) + 1000))
+    result = DiffParser().parse(str(tmp_path), "working")
+    assert result.additions == _MAX_UNTRACKED_BYTES // len(line)
+
+
+def test_chill_profile_keeps_test_gaps_in_the_walkthrough(tmp_path, monkeypatch):
+    repo = init_repo(tmp_path)
+    (repo / ".trishul.yml").write_text("profile: chill\n")
+    (repo / "app.py").write_text("def load_users():\n    return []\n")
+    git(repo, "add", "app.py")
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_LLM_PROVIDER", "mock")
+    result = asyncio.run(ReviewOrchestrator().review(str(repo), "staged"))
+    assert result.findings == []
+    test_check = next(item for item in result.walkthrough.checks if "test" in item.label.lower())
+    assert test_check.passed is False
+
+
 def test_quoted_patch_header_preserves_spaces():
     patch = 'diff --git "a/foo bar.py" "b/foo bar.py"\n--- "a/foo bar.py"\n+++ "b/foo bar.py"\n@@ -0,0 +1 @@\n+value = 1\n'
     assert added_lines(patch)[0].path == "foo bar.py"
@@ -100,6 +166,68 @@ def test_bug_agent_uses_the_added_line_and_ignores_clean_code():
     assert findings[0].title == "Bare except swallows all errors"
     assert findings[0].line == 4
     assert findings[0].confidence <= 1
+
+
+def test_orchestrator_runs_only_the_specialists_that_apply(tmp_path, monkeypatch):
+    repo = init_repo(tmp_path)
+    (repo / "app.py").write_text("def run():\n    try:\n        work()\n    except:\n        pass\n")
+    git(repo, "add", "app.py")
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_LLM_PROVIDER", "mock")
+    result = asyncio.run(ReviewOrchestrator().review(str(repo), "staged"))
+    selected = [item.agent for item in result.orchestration.assignments if item.selected]
+    skipped = [item.agent for item in result.orchestration.assignments if not item.selected]
+    assert selected == ["Bug Agent", "Security Agent", "Test Agent"]
+    assert skipped == ["Performance Agent", "Maintainability Agent"]
+    assert result.agents == selected
+    assert "in parallel" in result.orchestration.summary
+    assert "Performance Agent" in result.orchestration.summary
+
+
+def test_performance_agent_joins_when_a_loop_sleeps():
+    patch = (
+        "diff --git a/app.py b/app.py\n"
+        "--- /dev/null\n"
+        "+++ b/app.py\n"
+        "@@ -0,0 +1,3 @@\n"
+        "+for item in items:\n"
+        "+    time.sleep(1)\n"
+        "+    use(item)\n"
+    )
+    selected, _reason = PerformanceAgent().assign(change_from_patch(patch, "working"))
+    assert selected is True
+
+
+def test_duplicate_findings_from_specialists_are_folded():
+    shared = dict(
+        severity="high",
+        category="bug",
+        file="app.py",
+        line=4,
+        title="Bare except swallows all errors",
+        description="Same issue",
+        evidence="except:",
+        confidence=0.4,
+        suggested_fix="Catch a specific exception.",
+    )
+    folded, merged = merge_findings(
+        [
+            Finding(**shared, agent="Bug Agent"),
+            Finding(**{**shared, "agent": "Security Agent", "confidence": 0.9}),
+        ]
+    )
+    assert merged == 1
+    assert folded[0].agent == "Bug Agent, Security Agent"
+    assert folded[0].confidence == 0.9
+    raised = merge_findings(
+        [
+            Finding(**{**shared, "agent": "Bug Agent", "severity": "medium"}),
+            Finding(**{**shared, "agent": "Security Agent", "severity": "high", "category": "security", "confidence": 0.5}),
+        ]
+    )
+    assert raised[0][0].severity == "high"
+    assert raised[0][0].category == "security"
+    assert raised[0][0].confidence == 0.5
 
 
 def test_health_endpoint():

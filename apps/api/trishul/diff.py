@@ -61,7 +61,13 @@ def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]]]:
             in_hunk = True
             loops = []
             continue
-        if not in_hunk or raw.startswith(("+++", "---", "\\")):
+        if raw.startswith("rename to ") and not in_hunk:
+            path = _retarget(path, counts, _rename_path(raw))
+            continue
+        if raw.startswith("+++ ") and not in_hunk:
+            path = _retarget(path, counts, _destination_path(raw))
+            continue
+        if not in_hunk or raw.startswith("\\"):
             continue
         prefix, text = raw[:1], raw[1:]
         if prefix not in {"+", "-", " "}:
@@ -199,7 +205,8 @@ def _untracked(toplevel: Path, pathspec: str | None, seen: set[str]) -> tuple[li
         if not absolute.is_file():
             continue
         try:
-            data = absolute.read_bytes()
+            with absolute.open("rb") as handle:
+                data = handle.read(_MAX_UNTRACKED_BYTES)
         except OSError:
             continue
         if b"\0" in data[:1024]:
@@ -230,11 +237,49 @@ def _git_token(prefix: str, path: str) -> str:
 
 def _split_diff_header(line: str) -> tuple[str, str] | None:
     rest = line[len("diff --git ") :]
+    if not rest.startswith('"') and rest.startswith("a/"):
+        if (len(rest) - 5) % 2 == 0:
+            half = (len(rest) - 5) // 2
+            candidate = rest[2 : 2 + half]
+            if rest == f"a/{candidate} b/{candidate}":
+                return candidate, candidate
     left, rest = _take_token(rest)
     right, _rest = _take_token(rest)
     if not left or not right:
         return None
     return _path_from_token(left), _path_from_token(right)
+
+
+def _retarget(path: str | None, counts: dict[str, list[int]], updated: str | None) -> str | None:
+    if not updated or updated == path:
+        return path
+    if path and counts.get(path) == [0, 0]:
+        del counts[path]
+    if updated not in counts:
+        counts[updated] = [0, 0]
+    return updated
+
+
+def _rename_path(raw: str) -> str:
+    rest = raw[len("rename to ") :]
+    if rest.startswith('"'):
+        token, _remainder = _take_token(rest)
+        return _path_from_token(token) if token else ""
+    return rest.split("\t", 1)[0]
+
+
+def _destination_path(raw: str) -> str | None:
+    rest = raw[4:]
+    if rest.startswith('"'):
+        token, _remainder = _take_token(rest)
+        path = _path_from_token(token) if token else ""
+    else:
+        path = rest.split("\t", 1)[0]
+        if path.startswith("b/"):
+            path = path[2:]
+    if not path or path == "/dev/null":
+        return None
+    return path
 
 
 def _take_token(value: str) -> tuple[str, str]:

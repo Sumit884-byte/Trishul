@@ -165,6 +165,18 @@ class VerificationSummary(BaseModel):
     dropped: int
 
 
+class AgentAssignment(BaseModel):
+    agent: str
+    selected: bool
+    reason: str
+
+
+class Orchestration(BaseModel):
+    strategy: str
+    assignments: list[AgentAssignment] = []
+    summary: str
+
+
 class ReviewResponse(BaseModel):
     repository: RepositorySummary
     change: ChangeSummary
@@ -175,3 +187,4 @@ class ReviewResponse(BaseModel):
     verification: VerificationSummary | None = None
     github: GitHubPublish | None = None
     walkthrough: Walkthrough | None = None
+    orchestration: Orchestration | None = None

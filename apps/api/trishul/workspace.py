@@ -10,7 +10,7 @@ import tempfile
 class FixWorkspace:
     def __init__(self, source: Path, session_id: str):
         self.source = source.resolve()
-        self.path = Path(tempfile.mkdtemp(prefix=f"trishul-{session_id}-")) / "repo"
+        self.path = Path(tempfile.mkdtemp(prefix=f"trishul-{session_id}-")).resolve() / "repo"
         shutil.copytree(self.source, self.path, ignore=shutil.ignore_patterns(".git", ".venv", "node_modules", "__pycache__", ".trishul"))
         self._init_git()
 

@@ -24,6 +24,11 @@ class OpenAIReviewAgent(ReviewAgent):
         self.settings = settings
         self.client = client
 
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        if change.patch.strip():
+            return True, "Reviews the full diff with the configured model"
+        return False, "The diff has no patch to send"
+
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         patch = change.patch.strip()
         if not patch:
