@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRISHUL — Create Account</title>
+  <!-- Google Fonts: Inter and JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    /* STRICT BLACK AND WHITE MONOCHROME DESIGN SYSTEM */
+    :root {
+      --bg: #000000;
+      --card-bg: #0a0a0a;
+      --border: #333333;
+      --border-focus: #ffffff;
+      --text: #ffffff;
+      --text-muted: #a0a0a0;
+      --text-dim: #666666;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    code, pre, .mono {
+      font-family: var(--font-mono);
+    }
+
+    a {
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    /* CARD CONTAINER */
+    .auth-container {
+      width: 100%;
+      max-width: 460px;
+      background-color: var(--card-bg);
+      border: 1px solid var(--border);
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* HEADER */
+    .auth-header {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand-title {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+    }
+
+    .status-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      text-transform: uppercase;
+    }
+
+    .auth-subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #ffffff;
+      color: #000000;
+      border: 1px solid #ffffff;
+      padding: 12px 18px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-transform: uppercase;
+      font-family: var(--font-mono);
+      width: 100%;
+    }
+
+    .btn:hover {
+      background-color: #000000;
+      color: #ffffff;
+      border-color: #ffffff;
+    }
+
+    .btn-secondary {
+      background-color: #000000;
+      color: #ffffff;
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-secondary:hover {
+      background-color: #ffffff;
+      color: #000000;
+      border-color: #ffffff;
+    }
+
+    /* DIVIDER */
+    .divider {
+      display: flex;
+      align-items: center;
+      color: var(--text-dim);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-family: var(--font-mono);
+    }
+    .divider::before, .divider::after {
+      content: "";
+      flex: 1;
+      border-bottom: 1px solid var(--border);
+    }
+    .divider span {
+      padding: 0 12px;
+    }
+
+    /* FORM ELEMENTS */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    input[type="text"], input[type="email"], input[type="password"] {
+      background-color: #000000;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      font-size: 13px;
+      font-family: var(--font-mono);
+      outline: none;
+      width: 100%;
+      transition: border-color 0.15s ease;
+    }
+
+    input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus {
+      border-color: var(--border-focus);
+    }
+
+    /* PROFILE SELECTOR GRID */
+    .profile-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .profile-option {
+      border: 1px solid var(--border);
+      background-color: #000000;
+      padding: 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: all 0.15s ease;
+    }
+
+    .profile-option.active {
+      border-color: #ffffff;
+      background-color: var(--card-bg);
+    }
+
+    .profile-name {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .profile-desc {
+      font-size: 10px;
+      color: var(--text-muted);
+      line-height: 1.3;
+    }
+
+    /* FOOTER & NAVIGATION */
+    .auth-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .link-highlight {
+      color: #ffffff;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-decoration: underline;
+    }
+    .link-highlight:hover {
+      color: var(--text-muted);
+    }
+
+    .live-ping {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      background-color: #ffffff;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.5s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.2; }
+      50% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="auth-container">
+    
+    <!-- HEADER -->
+    <div class="auth-header">
+      <div class="brand-row">
+        <div class="brand-title">TRISHUL // REGISTER</div>
+        <div class="status-tag">VERSION 4.1.0</div>
+      </div>
+      <div class="auth-subtitle">Initialize developer account & heuristic review profile.</div>
+    </div>
+
+    <!-- OAUTH ACTION -->
+    <button class="btn btn-secondary" onclick="triggerSignup()" type="button">
+      Sign Up with GitHub
+    </button>
+
+    <div class="divider"><span>or email setup</span></div>
+
+    <!-- FORM -->
+    <form class="auth-header" onsubmit="event.preventDefault(); triggerSignup();" style="gap:14px;">
+      <div class="form-group">
+        <div class="form-label">
+          <span>Full Name / Handle</span>
+          <span>IDENTITY</span>
+        </div>
+        <input placeholder="Alex Mercer" required type="text" />
+      </div>
+
+      <div class="form-group">
+        <div class="form-label">
+          <span>Work Email</span>
+          <span>EMAIL</span>
+        </div>
+        <input placeholder="alex@corp.io" required type="email" />
+      </div>
+
+      <div class="form-group">
+        <div class="form-label">
+          <span>Master Password</span>
+          <span id="entropy-score">ENTROPY: 72 BITS</span>
+        </div>
+        <input id="pass-input" placeholder="••••••••••••" required type="password" value="Tr1shul!Secure#9" />
+      </div>
+
+      <div class="form-group">
+        <div class="form-label">
+          <span>Heuristic Profile</span>
+          <span>STRICTNESS</span>
+        </div>
+        <div class="profile-grid">
+          <div class="profile-option" onclick="selectProfile(this)">
+            <div class="profile-name">Chill</div>
+            <div class="profile-desc">Blockers only</div>
+          </div>
+          <div class="profile-option active" onclick="selectProfile(this)">
+            <div class="profile-name">Standard</div>
+            <div class="profile-desc">Balanced review</div>
+          </div>
+          <div class="profile-option" onclick="selectProfile(this)">
+            <div class="profile-name">Assertive</div>
+            <div class="profile-desc">Strict nits</div>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn" id="submitBtn" style="margin-top:6px;" type="submit">
+        [ CREATE INSTANCE & LAUNCH ]
+      </button>
+    </form>
+
+    <!-- FOOTER SWITCH -->
+    <div class="auth-footer">
+      <span>Already have an instance?</span>
+      <a class="link-highlight" href="signin.html">Sign In instead &rarr;</a>
+    </div>
+
+    <!-- TELEMETRY BAR -->
+    <div class="live-ping">
+      <span class="dot"></span>
+      <span id="signup-telemetry">SANDBOX ISOLATION ACTIVE • NO CC REQUIRED</span>
+    </div>
+
+  </div>
+
+  <script>
+    // Real-time password entropy visualizer
+    const passInput = document.getElementById('pass-input');
+    const entropyScore = document.getElementById('entropy-score');
+    if (passInput && entropyScore) {
+      passInput.addEventListener('input', (e) => {
+        const val = e.target.value;
+        const score = Math.min(99.9, (val.length * 4.2 + (/[A-Z]/.test(val) ? 12 : 0) + (/[0-9]/.test(val) ? 10 : 0) + (/[^A-Za-z0-9]/.test(val) ? 15 : 0))).toFixed(1);
+        entropyScore.textContent = `ENTROPY: ${score} BITS`;
+      });
+    }
+
+    function selectProfile(el) {
+      document.querySelectorAll('.profile-option').forEach(opt => opt.classList.remove('active'));
+      el.classList.add('active');
+    }
+
+    function triggerSignup() {
+      const btn = document.getElementById('submitBtn');
+      if (btn) {
+        btn.textContent = '[ INITIALIZING INSTANCE... ]';
+        btn.style.opacity = '0.7';
+        btn.style.pointerEvents = 'none';
+      }
+
+      setTimeout(() => {
+        if (btn) btn.textContent = '[ INSTANCE CREATED ]';
+        setTimeout(() => {
+          window.location.href = 'index.html?authed=true&new=true';
+        }, 500);
+      }, 800);
+    }
+  </script>
+
+</body>
+</html>
