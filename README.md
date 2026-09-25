@@ -46,6 +46,24 @@ Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pu
 
 Before opening a pull request, run the local review and create a fix session for a high-confidence finding. Approve verification explicitly; Trishul creates a persistent isolated workspace, detects available project checks, verifies the patch, re-runs review, and compares findings. Only an explicit apply action can modify the working tree.
 
+## Use it in IBM Bob
+
+Open this repository in IBM Bob so it loads the `.bob` directory. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. Bob's built-in `/review` is a separate command and does not use these rules.
+
+The quality-coach mode can read the repo. It cannot edit files or run a shell. Paste the diff yourself, then send the command.
+
+For uncommitted work, paste the output of these commands and send `/coach`. Untracked files from the third command are reviewed as additions and are not staged.
+
+```bash
+git diff
+git diff --cached
+git ls-files --others --exclude-standard
+```
+
+For a branch, paste `git diff main...HEAD` and send `/coach main`. A branch name is compared with `HEAD` only, so uncommitted edits stay out of the review. If you pass a range that already contains `..` or `...`, that range is the whole review.
+
+Bob then lists bug, security, test, performance, and maintainability findings that cite an added line, explains each one, recommends a fix, and writes a short summary. It does not change the code. `.trishul.yml` still sets the profile.
+
 ## Tests
 
 ```powershell
@@ -54,6 +72,6 @@ pytest
 
 ## Current status
 
-Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, GitHub pull request reviews from each agent, the review API, and the review page.
+Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, GitHub pull request reviews from each agent, the review API, the review page, and an IBM Bob quality coach at `/coach`.
 
 `tests/test_benchmark.py` checks the planted sample and a clean change that already has tests.
