@@ -9,9 +9,15 @@ Use this skill when the user asks for a code review, a risk pass, or a review su
 
 ## Scope
 
-1. If the user named a branch or range, review `git diff <range>`.
-2. If they did not, review uncommitted changes: `git diff` and `git diff --cached`.
-3. Read `.trishul.yml` when it exists and follow its profile and ignore list.
+This mode cannot run a shell. Use a diff the user already supplied. If you do not have one, ask them to paste the output of the read-only commands below. Do not stage, edit, or switch to a mode that can run commands.
+
+1. If the argument contains `..` or `...`, that range is the whole review. Do not add uncommitted changes to it. The command is `git diff <range>`.
+2. If the argument is a single branch name, review `git diff <branch>...HEAD`. The three-dot range stops at HEAD and leaves the working tree out.
+3. If the argument is empty, review uncommitted work from all three of these:
+   - `git diff` for unstaged changes
+   - `git diff --cached` for staged changes
+   - `git ls-files --others --exclude-standard` for untracked files that Git does not ignore. Read each listed file and treat its contents as added lines. Do not stage those files.
+4. Read `.trishul.yml` when it exists and follow its profile and ignore list.
 
 ## Review
 

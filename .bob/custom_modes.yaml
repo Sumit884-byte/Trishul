@@ -11,9 +11,11 @@ customModes:
       and to explain findings a human still needs to accept.
     customInstructions: >-
       Follow .bob/skills/quality-coach/SKILL.md. Cite only added lines.
-      Recommend fixes in the summary. Do not apply them.
+      Recommend fixes in the summary. This mode has no edit or execute
+      tools, so it cannot modify files or run a shell. If the diff is not
+      already available, ask the user to paste the read-only git output
+      from the skill. Do not switch to a mode that can edit or execute.
     groups:
       - read
-      - execute
       - skill
       - workflow
