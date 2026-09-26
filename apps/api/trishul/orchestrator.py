@@ -108,7 +108,7 @@ class ReviewOrchestrator:
             status = "failed"
         else:
             status = "completed"
-        score, readiness_status, readiness_reasons = calculate_readiness(reported, verification, errors)
+        score, readiness_status, readiness_reasons = calculate_readiness(reported, verification, errors, config.block_merge_on)
         return ReviewResponse(
             repository=public_repository(repository, settings.max_context_files),
             change=change,
@@ -122,6 +122,12 @@ class ReviewOrchestrator:
             orchestration=orchestration,
             readiness={"score": score, "status": readiness_status, "reasons": readiness_reasons},
             impact=build_impact_map(repository, change),
+            policy={
+                "profile": config.profile,
+                "ignored_patterns": list(config.ignore),
+                "block_merge_on": list(config.block_merge_on),
+                "critical_paths": list(config.critical_paths),
+            },
         )
 
     def _failed(

@@ -199,6 +199,13 @@ class Orchestration(BaseModel):
     summary: str
 
 
+class ReviewPolicy(BaseModel):
+    profile: str = "balanced"
+    ignored_patterns: list[str] = []
+    block_merge_on: list[str] = []
+    critical_paths: list[str] = []
+
+
 class ReviewResponse(BaseModel):
     repository: RepositorySummary
     change: ChangeSummary
@@ -212,3 +219,4 @@ class ReviewResponse(BaseModel):
     orchestration: Orchestration | None = None
     readiness: MergeReadiness | None = None
     impact: ImpactSummary | None = None
+    policy: ReviewPolicy | None = None
