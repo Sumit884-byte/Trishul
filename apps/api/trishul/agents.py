@@ -432,6 +432,162 @@ def _is_test_path(path: str) -> bool:
     )
 
 
+DOC_SUFFIXES = frozenset({".md", ".mdx", ".rst"})
+_STOP = frozenset({
+    "this", "that", "with", "from", "only", "when", "have", "been", "will", "your",
+    "they", "them", "than", "then", "into", "over", "under", "also", "such", "same",
+    "other", "these", "those", "there", "here", "where", "which", "while", "using",
+    "used", "does", "each", "both", "more", "most", "some", "very", "just", "like",
+    "make", "made", "need", "needed", "must", "requires", "required", "their",
+    "about", "after", "before", "between", "through", "without", "should", "would",
+    "could", "still", "even", "file", "line", "page", "text",
+})
+_REQUIRE = re.compile(r"\b(required|requires|must|needed)\b", re.IGNORECASE)
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9-]{3,}")
+_LINK = re.compile(r"\[[^\]]*\]\((?P<target><[^>]*>|[^)\s]*)")
+_HEADING = re.compile(r"^#{1,6}\s+(?P<title>.+?)\s*$", re.MULTILINE)
+
+
+class DocsAgent(ReviewAgent):
+    name = "Docs Agent"
+
+    def assign(self, change: ChangeSummary) -> tuple[bool, str]:
+        if any(Path(line.path).suffix.lower() in DOC_SUFFIXES for line in added_lines(change.patch)):
+            return True, "Added lines are documentation"
+        return False, "No added line is documentation"
+
+    async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
+        findings: list[Finding] = []
+        seen: set[tuple[str, int, str]] = set()
+        for line in added_lines(change.patch):
+            if Path(line.path).suffix.lower() not in DOC_SUFFIXES:
+                continue
+            document = change.documents.get(line.path, "")
+            for finding in (*_contradictions(line, document), *_broken_links(line, document)):
+                key = (finding.file, finding.line, finding.title)
+                if key in seen:
+                    continue
+                seen.add(key)
+                findings.append(finding)
+        return findings
+
+
+def _contradictions(line: AddedLine, document: str) -> list[Finding]:
+    if not document:
+        return []
+    others = _other_lines(document, line.text)
+    findings: list[Finding] = []
+    for term in _required_terms(line.text):
+        conflicting = next((other for other in others if _denies(other, term)), None)
+        if conflicting:
+            findings.append(_doc_conflict(line, term, conflicting, required=True))
+    for term in _denied_terms(line.text):
+        conflicting = next((other for other in others if _requires_term(other, term)), None)
+        if conflicting:
+            findings.append(_doc_conflict(line, term, conflicting, required=False))
+    return findings
+
+
+def _doc_conflict(line: AddedLine, term: str, other: str, required: bool) -> Finding:
+    if required:
+        description = f"This added line says {term} is required, but the same file still denies it."
+        fix = f"Update the other mention so the page agrees that {term} is required."
+    else:
+        description = f"This added line denies {term}, but the same file still says it is required."
+        fix = f"Update the other mention so the page agrees that {term} is not required."
+    return Finding(
+        severity="medium",
+        category="documentation",
+        file=line.path,
+        line=line.line,
+        title=f"Documentation contradicts itself about {term}",
+        description=description,
+        evidence=f"Added line {line.line}: {line.text.strip()}\nElsewhere: {other.strip()}",
+        confidence=0.66,
+        suggested_fix=fix,
+    )
+
+
+def _broken_links(line: AddedLine, document: str) -> list[Finding]:
+    findings: list[Finding] = []
+    slugs = _heading_slugs(document) if document else set()
+    for match in _LINK.finditer(line.text):
+        target = match.group("target").strip()
+        if target.startswith("<") and target.endswith(">"):
+            target = target[1:-1].strip()
+        if target.lower().startswith(("http://", "https://", "mailto:")):
+            continue
+        if not target or target == "#":
+            findings.append(_link_finding(line, "empty link", "This added line has a Markdown link with no target."))
+            continue
+        if not target.startswith("#") or not document:
+            continue
+        anchor = target[1:].split()[0].lower()
+        if anchor not in slugs:
+            findings.append(
+                _link_finding(line, f"#{anchor}", f"This added line links to #{anchor}, which is not a heading in the file.")
+            )
+    return findings
+
+
+def _link_finding(line: AddedLine, label: str, description: str) -> Finding:
+    return Finding(
+        severity="medium",
+        category="documentation",
+        file=line.path,
+        line=line.line,
+        title="Broken documentation link",
+        description=description,
+        evidence=f"Added line {line.line}: {line.text.strip()}",
+        confidence=0.8,
+        suggested_fix=f"Point the link at a real heading, or remove the {label} target.",
+    )
+
+
+def _required_terms(text: str) -> set[str]:
+    if not _REQUIRE.search(text):
+        return set()
+    return _terms(text) - _denied_terms(text)
+
+
+def _denied_terms(text: str) -> set[str]:
+    return {term for term in _terms(text) if _denies(text, term)}
+
+
+def _requires_term(text: str, term: str) -> bool:
+    return bool(_REQUIRE.search(text) and re.search(rf"\b{re.escape(term)}\b", text, re.IGNORECASE) and not _denies(text, term))
+
+
+def _denies(text: str, term: str) -> bool:
+    pattern = rf"\b(no|without)\s+{re.escape(term)}\b|\bnot\b.{{0,40}}\b{re.escape(term)}\b"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _terms(text: str) -> set[str]:
+    return {word.lower() for word in _WORD.findall(text) if word.lower() not in _STOP}
+
+
+def _other_lines(document: str, added: str) -> list[str]:
+    skipped = False
+    others: list[str] = []
+    for raw in document.splitlines():
+        if not skipped and raw.strip() == added.strip():
+            skipped = True
+            continue
+        others.append(raw)
+    return others
+
+
+def _heading_slugs(document: str) -> set[str]:
+    slugs = set()
+    for match in _HEADING.finditer(document):
+        title = re.sub(r"[^\w\s-]", "", match.group("title").lower())
+        slug = re.sub(r"\s+", "-", title).strip("-")
+        if slug:
+            slugs.add(slug)
+    return slugs
+
+
 def _first_added_line(patch: str, path: str) -> int:
     for line in added_lines(patch):
         if line.path == path:

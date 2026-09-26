@@ -345,6 +345,15 @@ def without_paths(patch: str, paths: set[str]) -> str:
     return "".join(kept)
 
 
+def patch_from_files(files: list[tuple[str, str]]) -> str:
+    parts: list[str] = []
+    for path, text in files:
+        lines = text.splitlines() or [""]
+        body = "\n".join(f"+{line}" for line in lines)
+        parts.append(f"diff --git a/{path} b/{path}\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{len(lines)} @@\n{body}\n")
+    return "".join(parts)
+
+
 def change_from_patch(patch: str, source: str) -> ChangeSummary:
     truncated = False
     if len(patch) > _MAX_PATCH:

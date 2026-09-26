@@ -1,8 +1,11 @@
 from dataclasses import dataclass
 from pathlib import Path
+import base64
 import json
 import re
 import subprocess
+import tempfile
+from urllib.parse import quote
 
 from .config import Settings
 from .diff import added_lines, change_from_patch
@@ -19,6 +22,29 @@ _PR_SHORT = re.compile(r"(?P<owner>[^/\s]+)/(?P<repo>[^#\s]+)#(?P<number>\d+)")
 _REMOTE = re.compile(r"github\.com[:/](?P<owner>[^/:]+)/(?P<repo>[^/\s]+?)(?:\.git)?/?$")
 _REPO = re.compile(r"[^/\s]+/[^/\s]+")
 _MAX_INLINE = 20
+_CI_HINTS = ("test", "ci", "lint", "docs", "dco", "link", "coverage", "pre-commit", "pre-merge", "pull")
+
+
+_SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rb", ".java", ".php", ".rs", ".md", ".mdx", ".rst"}
+_SKIPPED_TREE = ("node_modules/", "vendor/", "dist/", "build/", ".git/", "coverage/", "__pycache__/")
+
+
+def _reviewable(path: str) -> bool:
+    lowered = f"{path.lower()}/"
+    if any(part in lowered for part in _SKIPPED_TREE):
+        return False
+    return Path(path).suffix.lower() in _SOURCE_SUFFIXES
+
+
+def _tree_rank(path: str) -> tuple[int, str]:
+    name = Path(path).name
+    test = name.startswith(("test_", "spec.")) or name.endswith((".test.js", ".test.ts", ".spec.ts", ".spec.js", "_test.py"))
+    return (1 if test or "/test" in f"/{path}" else 0, path)
+
+
+def _ci_rank(path: str) -> tuple[int, str]:
+    name = path.lower()
+    return (0 if any(hint in name for hint in _CI_HINTS) else 1, name)
 
 
 @dataclass(frozen=True)
@@ -159,6 +185,156 @@ class GitHubClient:
             summary=summary,
         )
 
+    def load_codebase(self, slug: str) -> tuple[ChangeSummary, RepositorySummary, str]:
+        from .agents import DOC_SUFFIXES
+        from .diff import patch_from_files
+
+        meta = json.loads(self.runner(["api", f"repos/{slug}"]))
+        if not isinstance(meta, dict) or not isinstance(meta.get("default_branch"), str):
+            raise GitHubError(f"GitHub did not return a repository for {slug}")
+        branch = meta["default_branch"]
+        ref = quote(branch, safe="")
+        head = json.loads(self.runner(["api", f"repos/{slug}/commits/{ref}"]))
+        commit = head.get("sha") if isinstance(head, dict) else None
+        if not isinstance(commit, str) or not commit:
+            raise GitHubError(f"GitHub did not return the latest commit for {slug}")
+        tree = json.loads(self.runner(["api", f"repos/{slug}/git/trees/{quote(commit, safe='')}?recursive=1"]))
+        if not isinstance(tree, dict):
+            raise GitHubError(f"GitHub did not return the file tree for {slug}")
+        paths = sorted(
+            (
+                item["path"]
+                for item in tree.get("tree", [])
+                if isinstance(item, dict) and item.get("type") == "blob" and isinstance(item.get("path"), str) and _reviewable(item["path"])
+            ),
+            key=_tree_rank,
+        )
+        chosen: list[tuple[str, str]] = []
+        documents: dict[str, str] = {}
+        for path in paths:
+            if len(chosen) >= 40:
+                break
+            text = self._read_blob(slug, path, branch)
+            if text is None:
+                continue
+            chosen.append((path, text))
+            if Path(path).suffix.lower() in DOC_SUFFIXES:
+                documents[path] = text
+        if not chosen:
+            raise GitHubError(f"No reviewable source files were found in {slug}")
+        change = change_from_patch(patch_from_files(chosen), f"{slug}@{branch}")
+        if len(paths) > len(chosen) or tree.get("truncated"):
+            change = change.model_copy(update={"truncated": True})
+        if documents:
+            change = change.model_copy(update={"documents": documents})
+        summary = RepositorySummary(
+            name=slug.split("/", 1)[1],
+            branch=branch,
+            commit=commit[:7],
+            files=[path for path, _text in chosen],
+            file_count=len(chosen),
+            files_truncated=len(paths) > len(chosen) or bool(tree.get("truncated")),
+        )
+        return change, summary, commit
+
+    def materialize_file(self, slug: str, relative: str) -> Path:
+        parts = Path(relative).parts
+        if not relative or relative.startswith("/") or ".." in parts:
+            raise GitHubError("Finding file is outside the repository")
+        meta = json.loads(self.runner(["api", f"repos/{slug}"]))
+        branch = meta.get("default_branch") if isinstance(meta, dict) else None
+        if not isinstance(branch, str) or not branch:
+            raise GitHubError(f"GitHub did not return a repository for {slug}")
+        text = self._read_blob(slug, relative, branch)
+        if text is None:
+            raise GitHubError(f"Could not read {relative} from {slug}")
+        root = Path(tempfile.mkdtemp(prefix="trishul-remote-"))
+        target = (root / relative).resolve()
+        if root.resolve() not in target.parents:
+            raise GitHubError("Finding file is outside the repository")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        return root
+
+    def _read_blob(self, slug: str, path: str, ref: str) -> str | None:
+        safe_path = quote(path, safe="/")
+        safe_ref = quote(ref, safe="")
+        try:
+            raw = self.runner(["api", f"repos/{slug}/contents/{safe_path}?ref={safe_ref}"])
+        except GitHubError:
+            return None
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
+            return None
+        try:
+            text = base64.b64decode(payload["content"]).decode("utf-8", "replace")
+        except (ValueError, UnicodeError):
+            return None
+        if "\x00" in text or len(text) > 60_000:
+            return None
+        return text
+
+    def fetch_text(self, snapshot: PullRequestSnapshot, path: str) -> str:
+        safe_path = quote(path, safe="/")
+        raw = self.runner(
+            [
+                "api",
+                f"repos/{snapshot.repository}/contents/{safe_path}?ref={snapshot.commit}",
+            ]
+        )
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
+            raise GitHubError(f"Could not read {path} from the pull request")
+        try:
+            text = base64.b64decode(payload["content"]).decode("utf-8", "replace")
+        except (ValueError, UnicodeError) as exc:
+            raise GitHubError(f"Could not read {path} from the pull request") from exc
+        if len(text) > 200_000:
+            raise GitHubError(f"{path} is too large to review as documentation")
+        return text
+
+    def ci_sources(self, snapshot: PullRequestSnapshot) -> dict[str, str]:
+        from .ci import is_ci_path
+
+        raw = self.runner(["api", f"repos/{snapshot.repository}/git/trees/{snapshot.commit}?recursive=1"])
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise GitHubError("GitHub did not return a repository tree")
+        if payload.get("truncated"):
+            raise GitHubError("The repository tree was truncated before CI files could be listed")
+        paths = [
+            item["path"]
+            for item in payload.get("tree", [])
+            if isinstance(item, dict) and item.get("type") == "blob" and isinstance(item.get("path"), str) and is_ci_path(item["path"])
+        ]
+        ranked = sorted(paths, key=_ci_rank)
+        return {path: self.fetch_text(snapshot, path) for path in ranked[:16]}
+
+    def commit_checks(self, snapshot: PullRequestSnapshot) -> list[dict]:
+        runs: list[dict] = []
+        for page in range(1, 4):
+            raw = self.runner(
+                [
+                    "api",
+                    f"repos/{snapshot.repository}/commits/{snapshot.commit}/check-runs?per_page=100&page={page}",
+                ]
+            )
+            payload = json.loads(raw)
+            batch = payload.get("check_runs") if isinstance(payload, dict) else None
+            if not isinstance(batch, list):
+                raise GitHubError("GitHub did not return check runs")
+            runs.extend(item for item in batch if isinstance(item, dict))
+            if len(batch) < 100:
+                break
+        return runs
+
+    def check_annotations(self, snapshot: PullRequestSnapshot, check_id: int) -> list[dict]:
+        raw = self.runner(["api", f"repos/{snapshot.repository}/check-runs/{check_id}/annotations"])
+        payload = json.loads(raw)
+        if not isinstance(payload, list):
+            raise GitHubError("GitHub did not return check annotations")
+        return [item for item in payload if isinstance(item, dict)]
+
     def publish(
         self,
         snapshot: PullRequestSnapshot,
@@ -166,6 +342,7 @@ class GitHubClient:
         findings: list[Finding],
         walkthrough: Walkthrough | None = None,
         profile: str = "balanced",
+        brief=None,
     ) -> GitHubPublish:
         commentable = {(line.path, line.line) for line in added_lines(snapshot.change.patch)}
         payloads = build_review_payloads(snapshot.commit, agent_names, findings, commentable, profile)
@@ -175,7 +352,7 @@ class GitHubClient:
                 {
                     "commit_id": snapshot.commit,
                     "event": "COMMENT",
-                    "body": walkthrough_markdown(walkthrough, findings),
+                    "body": walkthrough_markdown(walkthrough, findings, brief),
                     "agent": "Walkthrough",
                 },
             )
@@ -215,6 +392,58 @@ class GitHubClient:
             reviews=reviews,
             errors=errors,
         )
+
+    def outside_comments(self, snapshot: PullRequestSnapshot) -> list[dict]:
+        raw = self.runner(
+            [
+                "api",
+                "--paginate",
+                f"repos/{snapshot.repository}/pulls/{snapshot.number}/comments",
+            ]
+        )
+        comments = []
+        for item in _json_items(raw):
+            user = item.get("user") if isinstance(item.get("user"), dict) else {}
+            line = item.get("line")
+            if not isinstance(line, int):
+                line = item.get("original_line")
+            comments.append(
+                {
+                    "author": str(user.get("login") or ""),
+                    "body": str(item.get("body") or ""),
+                    "path": item.get("path") if isinstance(item.get("path"), str) else None,
+                    "line": line if isinstance(line, int) else None,
+                }
+            )
+        return comments
+
+
+def _json_items(raw: str) -> list[dict]:
+    text = raw.strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = []
+        decoder = json.JSONDecoder()
+        index = 0
+        while index < len(text):
+            while index < len(text) and text[index].isspace():
+                index += 1
+            if index >= len(text):
+                break
+            item, index = decoder.raw_decode(text, index)
+            parsed.append(item)
+    if isinstance(parsed, dict):
+        parsed = [parsed]
+    items: list[dict] = []
+    for item in parsed:
+        if isinstance(item, list):
+            items.extend(entry for entry in item if isinstance(entry, dict))
+        elif isinstance(item, dict):
+            items.append(item)
+    return items
 
 
 def _run_gh(args: list[str], input: str | None = None) -> str:

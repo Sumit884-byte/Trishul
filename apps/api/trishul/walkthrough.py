@@ -29,7 +29,7 @@ def build_walkthrough(change: ChangeSummary, findings: list[Finding], ignored: l
     )
 
 
-def walkthrough_markdown(walkthrough: Walkthrough, findings: list[Finding]) -> str:
+def walkthrough_markdown(walkthrough: Walkthrough, findings: list[Finding], brief=None) -> str:
     rows = "\n".join(
         f"| `{item.path}` | {item.status} | +{item.additions} / -{item.deletions} | {item.notes} |"
         for item in walkthrough.files
@@ -45,8 +45,13 @@ def walkthrough_markdown(walkthrough: Walkthrough, findings: list[Finding]) -> s
         )
         nit_block = f"\n\n<details>\n<summary>Nitpicks ({len(nits)})</summary>\n\n{items}\n\n</details>"
     diagram = f"\n\n```mermaid\n{walkthrough.diagram}\n```" if walkthrough.diagram else ""
+    review = ""
+    if brief is not None:
+        from .ci import brief_markdown
+
+        review = brief_markdown(brief, findings) + "\n\n"
     return (
-        f"## Walkthrough\n\n{walkthrough.summary}\n\n"
+        f"{review}## Walkthrough\n\n{walkthrough.summary}\n\n"
         f"**Profile:** {walkthrough.profile} · **Estimated effort:** {walkthrough.effort}\n\n"
         f"| File | Status | Lines | Notes |\n| --- | --- | --- | --- |\n{rows}"
         f"{diagram}\n\n### Pre-merge checks\n\n{checks}\n\nIgnored: {ignored}.{nit_block}"

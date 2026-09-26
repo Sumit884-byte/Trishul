@@ -1,11 +1,16 @@
 import asyncio
+import inspect
+from pathlib import Path
 
-from .agents import ReviewAgent
-from .config import ConfigError, get_settings, resolve_repository
+from .agents import DOC_SUFFIXES, ReviewAgent
+from .ci import gather_ci
+from .config import ConfigError, get_settings, resolve_repository, route_review_source
 from .diff import DiffError, DiffParser
 from .factory import build_agents
 from .github import GitHubClient, GitHubError, PullRequestSnapshot
+from .lens import read_lens
 from .orchestration import build_orchestration, merge_findings, plan
+from .peers import PEER_AGENT, consider_peers
 from .repository import RepositoryAnalyzer, public_repository
 from .reviewconfig import apply_ignores, load_review_config
 from .schemas import ChangeSummary, RepositorySummary, ReviewResponse
@@ -34,10 +39,25 @@ class ReviewOrchestrator:
         pull_request: str | None = None,
     ) -> ReviewResponse:
         settings = get_settings()
+        repository_path, pull_request, codebase = route_review_source(repository_path, pull_request)
         target = resolve_repository(repository_path, settings)
         repository = await asyncio.to_thread(self.analyzer.analyze, str(target))
         snapshot: PullRequestSnapshot | None = None
-        if pull_request and pull_request.strip():
+        if codebase:
+            try:
+                change, repository, commit = await asyncio.to_thread(self.github.load_codebase, codebase)
+            except GitHubError as exc:
+                return self._failed(repository, diff_source, [str(exc)], settings.max_context_files)
+            snapshot = PullRequestSnapshot(
+                repository=codebase,
+                number=0,
+                url=f"https://github.com/{codebase}",
+                commit=commit,
+                head_ref=repository.branch,
+                change=change,
+                summary=repository,
+            )
+        elif pull_request and pull_request.strip():
             try:
                 snapshot = await asyncio.to_thread(self.github.load, target, pull_request.strip(), settings)
             except GitHubError as exc:
@@ -51,6 +71,7 @@ class ReviewOrchestrator:
                 return self._failed(repository, diff_source, [str(exc)], settings.max_context_files)
         config = load_review_config(target)
         change, ignored = apply_ignores(change, config.ignore)
+        change = await asyncio.to_thread(self._load_documents, change, target, snapshot)
         try:
             agents = self.agents if self.agents is not None else build_agents(settings)
         except ConfigError as exc:
@@ -70,6 +91,26 @@ class ReviewOrchestrator:
                 findings.extend(item.model_copy(update={"agent": agent.name}) for item in result)
         verified, verification = verify_findings(findings, change)
         verified, merged = merge_findings(verified)
+        peer_arguments = []
+        if snapshot is not None and snapshot.number and hasattr(self.github, "outside_comments"):
+            try:
+                outside = await asyncio.to_thread(self.github.outside_comments, snapshot)
+            except GitHubError as exc:
+                errors.append(f"Peer review: {exc}")
+                outside = []
+            peer_arguments, extra = consider_peers(outside, change, verified)
+            if extra:
+                extra_kept, extra_summary = verify_findings(extra, change)
+                verified = [*verified, *extra_kept]
+                verified, folded = merge_findings(verified)
+                merged += folded
+                verification = verification.model_copy(
+                    update={
+                        "checked": verification.checked + extra_summary.checked,
+                        "kept": verification.kept + extra_summary.kept,
+                        "dropped": verification.dropped + extra_summary.dropped,
+                    }
+                )
         reported = verified
         if config.profile == "chill":
             reported = [item for item in reported if item.severity == "high"]
@@ -78,20 +119,30 @@ class ReviewOrchestrator:
             for item in reported
         ]
         walkthrough = build_walkthrough(change, verified, ignored, config.profile)
+        brief = gather_ci(target, change, snapshot, self.github, reported)
+        try:
+            lens = read_lens(target, change, snapshot, self.github, brief)
+        except Exception as exc:
+            errors.append(f"IBM Bob: {exc}")
+            lens = None
         orchestration = build_orchestration(assignments, reported, merged)
         if change.truncated:
             errors.append("Diff patch was truncated before review.")
         reported.sort(key=lambda item: ({"high": 0, "medium": 1, "low": 2}[item.severity], -item.confidence))
+        publish_names = list(successful)
+        if any(item.agent == PEER_AGENT for item in reported) and PEER_AGENT not in publish_names:
+            publish_names.append(PEER_AGENT)
         github_publish = None
-        if snapshot is not None and successful:
+        if snapshot is not None and snapshot.number and publish_names:
             try:
                 github_publish = await asyncio.to_thread(
                     self.github.publish,
                     snapshot,
-                    successful,
+                    publish_names,
                     reported,
                     walkthrough,
                     config.profile,
+                    **_publish_extra(self.github.publish, brief),
                 )
                 errors.extend(github_publish.errors)
             except GitHubError as exc:
@@ -115,7 +166,33 @@ class ReviewOrchestrator:
             github=github_publish,
             walkthrough=walkthrough,
             orchestration=orchestration,
+            peers=peer_arguments,
+            brief=brief,
+            lens=lens,
         )
+
+    def _load_documents(
+        self,
+        change: ChangeSummary,
+        repository: Path,
+        snapshot: PullRequestSnapshot | None,
+    ) -> ChangeSummary:
+        documents: dict[str, str] = {}
+        root = repository.resolve()
+        for item in change.files:
+            if Path(item.path).suffix.lower() not in DOC_SUFFIXES or item.additions <= 0:
+                continue
+            text = _read_doc(root, item.path)
+            if text is None and snapshot is not None:
+                try:
+                    text = self.github.fetch_text(snapshot, item.path)
+                except GitHubError:
+                    text = None
+            if text is not None:
+                documents[item.path] = text
+        if not documents:
+            return change
+        return change.model_copy(update={"documents": documents})
 
     def _failed(
         self,
@@ -131,3 +208,24 @@ class ReviewOrchestrator:
             status="failed",
             errors=errors,
         )
+
+
+def _publish_extra(publish, brief) -> dict:
+    parameters = inspect.signature(publish).parameters
+    if "brief" in parameters or any(item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values()):
+        return {"brief": brief}
+    return {}
+
+
+def _read_doc(root: Path, relative: str) -> str | None:
+    path = (root / relative).resolve()
+    if path != root and root not in path.parents:
+        return None
+    if not path.is_file():
+        return None
+    try:
+        if path.stat().st_size > 200_000:
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None

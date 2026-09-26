@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from apps.api.trishul.agents import BugAgent, PerformanceAgent, SecurityAgent
 from apps.api.trishul.orchestration import merge_findings
-from apps.api.trishul.diff import DiffError, DiffParser, _MAX_UNTRACKED_BYTES, added_lines, change_from_patch, parse_unified
+from apps.api.trishul.diff import DiffError, DiffParser, _MAX_UNTRACKED_BYTES, added_lines, change_from_patch, parse_unified, patch_from_files
+from apps.api.trishul.github import GitHubClient
 from apps.api.trishul.main import app
 from apps.api.trishul.orchestrator import ReviewOrchestrator
 from apps.api.trishul.providers import OpenAIReviewAgent
@@ -178,7 +179,7 @@ def test_orchestrator_runs_only_the_specialists_that_apply(tmp_path, monkeypatch
     selected = [item.agent for item in result.orchestration.assignments if item.selected]
     skipped = [item.agent for item in result.orchestration.assignments if not item.selected]
     assert selected == ["Bug Agent", "Security Agent", "Test Agent"]
-    assert skipped == ["Performance Agent", "Maintainability Agent"]
+    assert skipped == ["Performance Agent", "Maintainability Agent", "Docs Agent"]
     assert result.agents == selected
     assert "in parallel" in result.orchestration.summary
     assert "Performance Agent" in result.orchestration.summary
@@ -254,6 +255,76 @@ def test_review_endpoint_reports_real_findings(tmp_path, monkeypatch):
     assert any(item["category"] == "test" for item in body["findings"])
     assert "Bug Agent" in body["agents"]
     assert "Verification" not in body["agents"]
+
+
+def test_github_repository_url_reviews_the_source_tree(monkeypatch):
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(Path.cwd()))
+    source = "def run():\n    try:\n        work()\n    except:\n        pass\n"
+
+    class GitHub(GitHubClient):
+        def load_codebase(self, slug):
+            change = change_from_patch(patch_from_files([("app.py", source)]), f"{slug}@main")
+            summary = RepositorySummary(name="app", branch="main", commit="abc1234", files=["app.py"], file_count=1)
+            return change, summary, "abc1234"
+
+        def ci_sources(self, snapshot):
+            return {}
+
+        def commit_checks(self, snapshot):
+            return []
+
+    result = asyncio.run(ReviewOrchestrator(github=GitHub()).review("https://github.com/acme/app", "working"))
+    assert result.repository.name == "app"
+    assert result.change.source == "acme/app@main"
+    assert result.github is None
+    assert any("except" in item.title.lower() for item in result.findings)
+
+
+def test_prepare_fix_reads_a_github_repository_file(tmp_path, monkeypatch):
+    root = tmp_path / "remote"
+    target = root / "app.py"
+    target.parent.mkdir()
+    target.write_text("try:\n    work()\nexcept:\n    pass\n")
+
+    def materialize(self, slug, relative):
+        assert slug == "acme/app"
+        assert relative == "app.py"
+        return root
+
+    monkeypatch.setattr(GitHubClient, "materialize_file", materialize)
+    response = client.post(
+        "/api/fix-sessions",
+        json={
+            "repository_path": "https://github.com/acme/app",
+            "finding": {
+                "severity": "high",
+                "category": "bug",
+                "file": "app.py",
+                "line": 3,
+                "title": "Bare except",
+                "description": "A bare except hides failures.",
+                "evidence": "except:",
+                "confidence": 0.9,
+                "suggestion": "except Exception:",
+            },
+        },
+    )
+    assert response.status_code == 200
+    assert "except Exception:" in response.json()["patch"]
+
+
+def test_github_repository_and_pull_request_stay_separate():
+    from apps.api.trishul.config import route_review_source
+
+    path, pull, codebase = route_review_source("https://github.com/ai-dynamo/dynamo", "")
+    assert path is None and pull is None and codebase == "ai-dynamo/dynamo"
+    path, pull, codebase = route_review_source(
+        "https://github.com/ai-dynamo/dynamo",
+        "https://github.com/ai-dynamo/dynamo/pull/15279",
+    )
+    assert path is None
+    assert pull == "ai-dynamo/dynamo#15279"
+    assert codebase is None
 
 
 def test_review_endpoint_rejects_paths_outside_the_allowed_root(monkeypatch):
