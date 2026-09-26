@@ -1,0 +1,7 @@
+#!/bin/sh
+python scripts/trishul_pre_push.py
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "Trishul blocked this push. Fix the review findings or use git push --no-verify." >&2
+fi
+exit "$status"
