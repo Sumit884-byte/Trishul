@@ -34,6 +34,69 @@ python -m uvicorn apps.api.trishul.main:app --reload
 
 Open http://127.0.0.1:8000. The API docs are available at http://127.0.0.1:8000/docs.
 
+### React frontend
+
+The review workspace is a Vite-powered React app. Run the API and frontend in separate terminals:
+
+```powershell
+python -m uvicorn apps.api.trishul.main:app --reload
+cd apps/web
+npm.cmd install
+npm.cmd run dev
+```
+
+Open http://127.0.0.1:5173 during development. The Vite server proxies `/api` to FastAPI. For a single-server preview, run `npm.cmd run build` in `apps/web`; FastAPI serves `apps/web/dist` when that build exists.
+
+### CLI review
+
+Run a review directly from the repository you are already working in. No upload or website is required:
+
+```powershell
+python -m apps.api.trishul.cli review
+python -m apps.api.trishul.cli review --diff staged
+python -m apps.api.trishul.cli review --range main...HEAD
+python -m apps.api.trishul.cli review --pr https://github.com/owner/repo/pull/42
+```
+
+Use `--json` for CI or scripts and `--proof` to write a shareable Markdown report:
+
+```powershell
+python -m apps.api.trishul.cli review --json
+python -m apps.api.trishul.cli review --proof .trishul/review-proof.md
+```
+
+The command exits with `0` when the review is ready to merge, `1` when attention is needed, and `2` when the review could not run. This makes it suitable for pre-commit, pre-push, and CI workflows.
+
+### GitHub Actions
+
+The repository includes `.github/workflows/trishul-review.yml`. Copy that workflow into a repository to review every pull request automatically. It uses the deterministic mock provider by default, adds the review output to the Actions job summary, uploads a Markdown proof report, and fails the check when the review is not ready to merge.
+
+The workflow does not require an API key. For an OpenAI-backed workflow, replace `TRISHUL_LLM_PROVIDER: mock` with `openai` and configure `OPENAI_API_KEY` as a repository secret. Do not expose secrets to untrusted fork pull requests.
+
+### Pre-push review hook
+
+Enable the versioned hook once per clone:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+After that, normal `git push` runs Trishul against the commits being pushed and stops when the review needs attention. To intentionally bypass it for an emergency push, use `git push --no-verify`.
+
+The GitHub Actions workflow also updates a single `Trishul review` comment on the pull request. It replaces that comment on every new commit, so the PR keeps one current readiness decision instead of accumulating duplicate bot comments. Fork pull requests may not allow write permissions; the workflow still publishes the job summary and proof artifact in that case.
+
+### VS Code extension
+
+The development extension in `extensions/trishul-vscode` adds these Command Palette actions:
+
+```text
+Trishul: Review Working Tree
+Trishul: Review Staged Changes
+Trishul: Review Branch Range
+```
+
+Press `F5` while working from the extension folder to launch it. The commands run the same CLI and show results in a `Trishul` output channel. Set `trishul.pythonCommand` when the project uses a custom Python executable.
+
 ## Environment
 
 Copy `.env.example` to `.env`. No API key is needed for the mock reviewer.
@@ -45,6 +108,10 @@ Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pu
 `.trishul.yml` sets `profile` to `chill` (high severity only), `balanced` (low-severity notes stay in the walkthrough), or `assertive` (nits are inline comments). `ignore` adds path globs on top of the default lockfile and generated-file skips.
 
 Before opening a pull request, run the local review and create a fix session for a high-confidence finding. Approve verification explicitly; Trishul creates a persistent isolated workspace, detects available project checks, verifies the patch, re-runs review, and compares findings. Only an explicit apply action can modify the working tree.
+
+Verification now records both isolated states: checks run before the proposed fix and checks run after the fix is reapplied. PASS and NOT RUN are reported separately; Trishul does not invent regression evidence when a repository has no runnable checks.
+
+Every review also produces an evidence-based merge-readiness decision: READY TO MERGE, NEEDS ATTENTION, or BLOCKED. The score is calculated from verified finding severity, test gaps, dropped findings, and review execution errors; it is not an LLM-generated confidence number.
 
 ## Use it in IBM Bob
 

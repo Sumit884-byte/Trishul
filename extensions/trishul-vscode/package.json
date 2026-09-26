@@ -1,0 +1,25 @@
+{
+  "name": "trishul-vscode",
+  "displayName": "Trishul Review",
+  "description": "Run evidence-driven Trishul reviews from VS Code.",
+  "version": "0.1.0",
+  "publisher": "sushh-05",
+  "license": "MIT",
+  "engines": { "vscode": ">=1.85.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onCommand:trishul.reviewWorkingTree", "onCommand:trishul.reviewStaged", "onCommand:trishul.reviewBranch"],
+  "contributes": {
+    "commands": [
+      { "command": "trishul.reviewWorkingTree", "title": "Trishul: Review Working Tree" },
+      { "command": "trishul.reviewStaged", "title": "Trishul: Review Staged Changes" },
+      { "command": "trishul.reviewBranch", "title": "Trishul: Review Branch Range" }
+    ],
+    "configuration": {
+      "title": "Trishul",
+      "properties": {
+        "trishul.pythonCommand": { "type": "string", "default": "python", "description": "Python command used to run Trishul." }
+      }
+    }
+  }
+}

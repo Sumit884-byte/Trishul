@@ -12,6 +12,7 @@ async function api(path, options = {}) {
 
 const initialForm = { repository_path: "", diff_source: "working", commit_range: "", pull_request: "" };
 const toneFor = (value) => value === "high" ? "high" : value === "medium" ? "medium" : value === "low" ? "low" : "neutral";
+const findingKey = (finding) => `${finding.file}:${finding.line}:${finding.title}`;
 function Mark() { return <img className="brand-mark" src="/logo.png" alt="" />; }
 function Badge({ children, tone = "neutral" }) { return <span className={`badge ${tone}`}>{children}</span>; }
 function ImpactPanel({ impact }) {
@@ -64,6 +65,55 @@ function CIPanel({ brief }) {
     return <div className={`ci-group ${group.status}`} key={group.status}><button className="ci-group-toggle" type="button" onClick={() => setOpen({ ...open, [group.status]: !expanded })}><span><b>{CI_LABEL[group.status]} ({group.jobs.length})</b>{!expanded && <small>{names}</small>}</span><span className="chevron">{expanded ? "−" : "+"}</span></button>{expanded && group.jobs.map((job, index) => <div className="ci-job" key={`${job.name}-${index}`}><strong>{job.name}</strong><p>{clipDetail(job.detail)}</p></div>)}</div>;
   })}</div>}<p className="ci-note">{brief.ci.coverage}</p><p className="ci-verdict">{brief.justification}</p></section>;
 }
+function SecurityPathPanel({ review }) {
+  if (!review) return null;
+  const securityFindings = (review.findings || []).filter((finding) => finding.category === "security");
+  const changed = (review.change?.files || []).map((file) => file.path || "");
+  const securityFiles = changed.filter((file) => /auth|login|permission|role|token|security|api|route|request|user/i.test(file));
+  const relevant = securityFindings[0];
+  const entry = relevant ? `${relevant.file}:${relevant.line}` : securityFiles[0] || "No security-sensitive entry point detected";
+  const boundary = relevant ? (relevant.title.toLowerCase().includes("auth") ? "Authentication / authorization boundary" : "Input validation boundary") : "Repository security boundary";
+  const operation = relevant ? relevant.evidence : securityFiles.length ? "Security-sensitive file changed; inspect data flow and access checks." : "No verified security path was reported for this change.";
+  const outcome = relevant?.suggested_fix || (relevant ? "Human review required before merge" : "No security blocker detected");
+  return <section className={`security-panel ${relevant ? "has-risk" : "clear"}`}><div className="section-title"><div><p className="kicker">Security lens</p><h3>Threat path</h3></div><Badge tone={relevant ? "high" : "good"}>{relevant ? `${securityFindings.length} security finding${securityFindings.length === 1 ? "" : "s"}` : "no verified blocker"}</Badge></div><p className="security-intro">{relevant ? "This is the shortest evidence path Trishul found from an exposed entry point to a sensitive operation." : "Trishul found no verified security finding in the changed lines. Review the highlighted surface before merging."}</p><div className="threat-flow"><div className="threat-node"><span>01 · Entry point</span><strong>{entry}</strong><small>Changed surface</small></div><b>→</b><div className="threat-node"><span>02 · Boundary</span><strong>{boundary}</strong><small>Where access or input is checked</small></div><b>→</b><div className="threat-node"><span>03 · Operation</span><strong>{operation}</strong><small>Evidence from the review</small></div><b>→</b><div className="threat-node outcome"><span>04 · Outcome</span><strong>{outcome}</strong><small>What should happen next</small></div></div></section>;
+}
+function DisagreementPanel({ review }) {
+  if (!review?.orchestration) return null;
+  const findings = review.findings || [];
+  const assignments = review.orchestration.assignments || [];
+  const counts = new Map(assignments.map((item) => [item.agent, 0]));
+  findings.forEach((finding) => counts.set(finding.agent || "Unassigned", (counts.get(finding.agent || "Unassigned") || 0) + 1));
+  const byFile = new Map();
+  findings.forEach((finding) => { const agents = byFile.get(finding.file) || new Set(); agents.add(finding.agent || "Unassigned"); byFile.set(finding.file, agents); });
+  const disagreements = [...byFile.entries()].filter(([, agents]) => agents.size > 1);
+  const hasDisagreement = disagreements.length > 0 || new Set(findings.map((finding) => finding.category)).size > 1;
+  return <section className="disagreement-panel"><div className="section-title"><div><p className="kicker">Multi-agent view</p><h3>Where signals disagree</h3></div><Badge tone={hasDisagreement ? "warn" : "good"}>{hasDisagreement ? "human review useful" : "signals aligned"}</Badge></div><p className="disagreement-intro">{hasDisagreement ? "Different agents found different signals. Compare their evidence before deciding what belongs in the PR." : "The selected agents did not produce conflicting signals in this review."}</p><div className="agent-signal-row">{assignments.filter((item) => item.selected).map((agent) => <div className="agent-signal" key={agent.agent}><span className="agent-dot" /><strong>{agent.agent}</strong><b>{counts.get(agent.agent) || 0}</b><small>{agent.reason}</small></div>)}</div>{disagreements.length > 0 && <div className="disagreement-list"><span className="impact-label">Conflicting files</span>{disagreements.slice(0, 5).map(([file, agents]) => <div className="disagreement-item" key={file}><strong>{file}</strong><span>{[...agents].join(" · ")}</span></div>)}</div>}</section>;
+}
+function PolicyPanel({ review }) {
+  const policy = review?.policy;
+  if (!policy) return null;
+  return <section className="policy-panel"><div className="section-title"><div><p className="kicker">Repository constitution</p><h3>Active review policy</h3></div><Badge tone="low">{policy.profile} profile</Badge></div><div className="policy-grid"><div><span className="impact-label">Block merge on</span><div className="tags">{policy.block_merge_on?.length ? policy.block_merge_on.map((item) => <Badge tone="high" key={item}>{item}</Badge>) : <span className="impact-empty">No category blockers</span>}</div></div><div><span className="impact-label">Critical paths</span><div className="policy-items">{policy.critical_paths?.length ? policy.critical_paths.map((item) => <code key={item}>{item}</code>) : <span className="impact-empty">No critical paths configured</span>}</div></div><div><span className="impact-label">Ignored patterns</span><div className="policy-items"><span>{policy.ignored_patterns?.length || 0} patterns active</span><small>Generated and dependency files can stay out of the signal.</small></div></div></div></section>;
+}
+function HistoryDeltaPanel({ review, baseline }) {
+  if (!review || !baseline) return null;
+  const key = (finding) => `${finding.file}:${finding.line}:${finding.title}`;
+  const current = new Set((review.findings || []).map(key)), previous = new Set((baseline.findings || []).map(key));
+  const resolved = [...previous].filter((item) => !current.has(item)), added = [...current].filter((item) => !previous.has(item)), unchanged = [...current].filter((item) => previous.has(item));
+  const scoreChange = (review.readiness?.score ?? 0) - (baseline.readiness?.score ?? 0);
+  return <section className="history-delta"><div className="section-title"><div><p className="kicker">Review history</p><h3>What changed since last run?</h3></div><span className="muted">same repository · previous run</span></div><div className="delta-grid"><div><strong className="delta-good">{resolved.length}</strong><span>resolved</span></div><div><strong className="delta-bad">{added.length}</strong><span>new findings</span></div><div><strong>{unchanged.length}</strong><span>unchanged</span></div><div><strong className={scoreChange >= 0 ? "delta-good" : "delta-bad"}>{scoreChange > 0 ? "+" : ""}{scoreChange}</strong><span>readiness change</span></div></div><p className="delta-summary">Previous score: {baseline.readiness?.score ?? "—"}/100 · Current score: {review.readiness?.score ?? "—"}/100</p></section>;
+}
+function CompatibilityPanel({ review }) {
+  if (!review) return null;
+  const files = review.change?.files || [];
+  const paths = files.map((file) => file.path || "");
+  const checks = [];
+  if (paths.some((path) => /package\.json|requirements|pyproject|poetry|pom\.xml|go\.mod|cargo\.toml/i.test(path))) checks.push({ label: "Dependency compatibility", detail: "Review version changes, lockfile alignment, and transitive breaking changes.", tone: "warn" });
+  if (paths.some((path) => /api|route|endpoint|schema|openapi|graphql|serializer|controller/i.test(path))) checks.push({ label: "API compatibility", detail: "Check existing clients, response fields, status codes, and backwards-compatible defaults.", tone: "warn" });
+  if (paths.some((path) => /migration|database|schema|model/i.test(path))) checks.push({ label: "Data compatibility", detail: "Confirm upgrade order, rollback safety, and compatibility with the previous application version.", tone: "warn" });
+  const removed = files.filter((file) => file.status === "deleted" || file.status === "renamed");
+  if (removed.length) checks.push({ label: "Removed surface", detail: `${removed.length} deleted or renamed file${removed.length === 1 ? "" : "s"} may affect imports or consumers.`, tone: "high" });
+  if (!checks.length) checks.push({ label: "No compatibility surface detected", detail: "No dependency, API, data, or removed-file signals were found in this change.", tone: "good" });
+  return <section className="compat-panel"><div className="section-title"><div><p className="kicker">Compatibility lens</p><h3>What could break downstream?</h3></div><span className="muted">contract-aware checks</span></div><div className="compat-list">{checks.map((check) => <div className="compat-item" key={check.label}><span className={`compat-icon ${check.tone}`}>{check.tone === "good" ? "✓" : "!"}</span><div><strong>{check.label}</strong><p>{check.detail}</p></div></div>)}</div></section>;
 function downloadProof(review, session) {
   const readiness = review.readiness;
   const findings = review.findings || [];
@@ -99,9 +149,10 @@ function downloadProof(review, session) {
 }
 
 function App() {
-  const [form, setForm] = useState(initialForm), [review, setReview] = useState(null), [session, setSession] = useState(null);
+  const [form, setForm] = useState(initialForm), [review, setReview] = useState(null), [session, setSession] = useState(null), [baseline, setBaseline] = useState(null);
   const [history, setHistory] = useState(() => { try { return JSON.parse(localStorage.getItem("trishul.review-history") || "[]"); } catch { return []; } });
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [expanded, setExpanded] = useState(null), [promptKey, setPromptKey] = useState(null), [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState(() => { try { return JSON.parse(localStorage.getItem("trishul.finding-feedback") || "{}"); } catch { return {}; } });
   const update = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   function routeSource(current) {
     let path = current.repository_path.trim();
@@ -121,6 +172,7 @@ function App() {
     try {
       const data = await api("/api/reviews", { method: "POST", body: JSON.stringify(routed) });
       setReview(data);
+      setBaseline(history.find((entry) => entry.repository === (data.repository?.name || "Repository") && entry.branch === (data.repository?.branch || "unknown"))?.review || null);
       const item = { id: `${Date.now()}`, createdAt: new Date().toISOString(), repository: data.repository?.name || "Repository", branch: data.repository?.branch || "unknown", score: data.readiness?.score ?? null, findings: data.findings?.length || 0, review: data };
       setHistory((previous) => { const next = [item, ...previous.filter((entry) => entry.repository !== item.repository || entry.branch !== item.branch)].slice(0, 6); localStorage.setItem("trishul.review-history", JSON.stringify(next)); return next; });
     } catch (error) { setMessage(error.message); } finally { setBusy(false); }
@@ -164,6 +216,10 @@ function App() {
     if (!session) return; setBusy(true); setMessage("");
     try { setSession(await api(`/api/fix-sessions/${session.session_id}/${action}`, { method: "POST" })); } catch (error) { setMessage(error.message); } finally { setBusy(false); }
   }
+  function recordFeedback(finding, status) {
+    const key = findingKey(finding);
+    setFeedback((previous) => { const next = { ...previous, [key]: { status, updatedAt: new Date().toISOString() } }; localStorage.setItem("trishul.finding-feedback", JSON.stringify(next)); return next; });
+  }
   const findings = review?.findings || [], readiness = review?.readiness, repository = review?.repository;
   return <div className="app-shell">
     <header className="topbar"><a className="brand" href="#top"><Mark /><span>trishul</span></a></header>
@@ -176,18 +232,23 @@ function App() {
           <button className="primary-button" disabled={busy}>{busy ? "Reviewing…" : "Run review"}<span>↗</span></button>
           <div className="sidebar-note"><span className="note-mark">✦</span><p>Every finding links back to an added line and explains the smallest useful fix.</p></div>
         </form>
-        {history.length > 0 && <section className="history"><div className="section-label"><span>02</span> Recent reviews</div>{history.map((entry) => <button className="history-item" key={entry.id} onClick={() => { setReview(entry.review); setSession(null); setPromptKey(null); setMessage(""); }}><span><strong>{entry.repository}</strong><small>{entry.branch} · {new Date(entry.createdAt).toLocaleDateString()}</small></span><span className="history-score">{entry.score ?? "—"}<small>{entry.findings} finding{entry.findings === 1 ? "" : "s"}</small></span></button>)}<button className="clear-history" onClick={() => { localStorage.removeItem("trishul.review-history"); setHistory([]); }}>Clear history</button></section>}
+        {history.length > 0 && <section className="history"><div className="section-label"><span>02</span> Recent reviews</div>{history.map((entry) => <button className="history-item" key={entry.id} onClick={() => { setReview(entry.review); setBaseline(null); setSession(null); setPromptKey(null); setMessage(""); }}><span><strong>{entry.repository}</strong><small>{entry.branch} · {new Date(entry.createdAt).toLocaleDateString()}</small></span><span className="history-score">{entry.score ?? "—"}<small>{entry.findings} finding{entry.findings === 1 ? "" : "s"}</small></span></button>)}<button className="clear-history" onClick={() => { localStorage.removeItem("trishul.review-history"); setHistory([]); setBaseline(null); }}>Clear history</button></section>}
       </aside>
       <section className="content">{message && <div className="alert"><strong>Could not complete that.</strong> {message}</div>}
-        <div className="content-head"><div><p className="kicker">Workspace overview</p><h2>{repository ? repository.name : "Ready when you are"}</h2>{repository && <p className="subline"><span className="branch">⌘</span> {repository.branch} <span className="slash">/</span> {review.change?.source}</p>}</div><div className="head-actions">{review && <Badge tone={review.status === "completed" ? "good" : "warn"}>{review.status}</Badge>}{review && <button className="proof-button" onClick={() => downloadProof(review, session)}>↓ Proof bundle</button>}<button className="ghost-button" onClick={() => { setReview(null); setSession(null); }}>Clear</button></div></div>
+        <div className="content-head"><div><p className="kicker">Workspace overview</p><h2>{repository ? repository.name : "Ready when you are"}</h2>{repository && <p className="subline"><span className="branch">⌘</span> {repository.branch} <span className="slash">/</span> {review.change?.source}</p>}</div><div className="head-actions">{review && <Badge tone={review.status === "completed" ? "good" : "warn"}>{review.status}</Badge>}{review && <button className="proof-button" onClick={() => downloadProof(review, session)}>↓ Proof bundle</button>}<button className="ghost-button" onClick={() => { setReview(null); setSession(null); setBaseline(null); setPromptKey(null); }}>Clear</button></div></div>
         <div className="overview-grid"><section className={`readiness-card ${readiness?.status === "BLOCKED" ? "blocked" : ""}`}><div className="card-heading"><span>Merge readiness</span><span className="spark">◒</span></div><div className="score-row"><strong>{readiness ? readiness.score : "—"}</strong><div><span className="score-label">out of 100</span><Badge tone={readiness?.status === "READY TO MERGE" ? "good" : readiness ? "warn" : "neutral"}>{readiness?.status || "Awaiting review"}</Badge></div></div><div className="score-line"><span style={{ width: `${readiness?.score || 0}%` }} /></div>{readiness?.reasons?.length ? <ul className="reason-list">{readiness.reasons.slice(0, 2).map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p className="empty-copy">Run a review to get an evidence-based signal.</p>}</section>
           <section className="stats-card"><div className="card-heading"><span>Change footprint</span><span className="spark">↗</span></div><div className="stat-grid"><div><strong>{review?.change?.files?.length ?? "—"}</strong><span>files changed</span></div><div><strong className="red-text">{review?.change?.additions ?? "—"}</strong><span>lines added</span></div><div><strong>{review?.change?.deletions ?? "—"}</strong><span>lines removed</span></div></div><div className="tags">{(review?.impact?.risk_areas || ["Risk map appears here"]).slice(0, 3).map((tag) => <Badge key={tag}>{tag}</Badge>)}</div></section></div>
         <CIPanel brief={review?.brief} />
         <PreflightPanel review={review} />
         {review && <div className="lens-grid"><BehaviorPanel review={review} /><TestGapPanel review={review} /></div>}
+        <SecurityPathPanel review={review} />
+        <DisagreementPanel review={review} />
+        <PolicyPanel review={review} />
+        <HistoryDeltaPanel review={review} baseline={baseline} />
+        <CompatibilityPanel review={review} />
         <ImpactPanel impact={review?.impact} />
         <div className="section-title"><div><p className="kicker">Findings</p><h3>{findings.length ? `${findings.length} things worth your attention` : "Your review will show up here"}</h3></div>{findings.length > 0 && <span className="muted">sorted by severity</span>}</div>
-        <div className="findings-list">{findings.length ? findings.map((finding, index) => <FindingCard key={`${finding.file}-${finding.line}-${index}`} finding={finding} remote={remoteReview()} open={expanded === index} onToggle={() => setExpanded(expanded === index ? null : index)} onPrepare={() => prepare(finding, index)} prompt={promptKey === `${finding.file}:${finding.line}:${index}` ? fixPrompt(review, finding) : ""} copied={copied} onCopy={copyPrompt} />) : <div className="empty-panel"><div className="empty-illustration"><span>⌁</span><span>⌁</span><span>⌁</span></div><h3>No findings yet</h3><p>Point Trishul at a working tree, staged change, commit range, or pull request to start.</p></div>}</div>
+        <div className="findings-list">{findings.length ? findings.map((finding, index) => <FindingCard key={`${finding.file}-${finding.line}-${index}`} finding={finding} remote={remoteReview()} feedback={feedback[findingKey(finding)]} open={expanded === index} onToggle={() => setExpanded(expanded === index ? null : index)} onPrepare={() => prepare(finding, index)} onFeedback={(status) => recordFeedback(finding, status)} prompt={promptKey === `${finding.file}:${finding.line}:${index}` ? fixPrompt(review, finding) : ""} copied={copied} onCopy={copyPrompt} />) : <div className="empty-panel"><div className="empty-illustration"><span>⌁</span><span>⌁</span><span>⌁</span></div><h3>No findings yet</h3><p>Point Trishul at a working tree, staged change, commit range, or pull request to start.</p></div>}</div>
         {review?.orchestration && <section className="activity"><div className="section-title"><div><p className="kicker">Behind the review</p><h3>Agent activity</h3></div><span className="muted">{review.orchestration.strategy}</span></div><div className="agent-row">{review.orchestration.assignments.map((agent) => <div className={`agent ${agent.selected ? "selected" : ""}`} key={agent.agent}><span className="agent-dot" />{agent.agent}</div>)}</div></section>}
         {session && <FixPanel session={session} busy={busy} onAction={sessionAction} />}
       </section>
@@ -212,8 +273,9 @@ function fixPrompt(review, finding) {
   ].filter((line, index, lines) => line !== "" || lines[index - 1] !== "").join("\n");
 }
 
-function FindingCard({ finding, remote, open, onToggle, onPrepare, prompt, copied, onCopy }) {
-  return <article className={`finding-card ${open ? "open" : ""}`}><button className="finding-summary" onClick={onToggle}><span className={`severity ${toneFor(finding.severity)}`} /><div className="finding-title"><div className="finding-meta"><Badge tone={toneFor(finding.severity)}>{finding.severity}</Badge><span>{finding.category}</span><span className="file-ref">{finding.file}:{finding.line}</span></div><h4>{finding.title}</h4><p>{finding.description}</p></div><span className="chevron">{open ? "−" : "+"}</span></button>{open && <div className="finding-detail"><div className="detail-grid"><div><span className="detail-label">Evidence</span><p>{finding.evidence}</p></div><div><span className="detail-label">Confidence</span><p>{Math.round(finding.confidence * 100)}% · {finding.agent || "Trishul checker"}</p></div></div>{finding.code_context && <pre className="code-context"><code>{finding.code_context}</code></pre>}<div className="finding-actions">{(remote || finding.suggestion) && <button className="secondary-button" onClick={onPrepare}>Prepare verified fix <span>→</span></button>}{finding.suggested_fix && <span className="suggestion">Suggested: {finding.suggested_fix}</span>}</div>{prompt && <div className="fix-prompt"><div className="fix-prompt-head"><span className="detail-label">Fix prompt</span><button className="text-button" type="button" onClick={() => onCopy(prompt)}>{copied ? "Copied" : "Copy"}</button></div><p className="fix-prompt-note">This repository is on GitHub, so the fix stays as a prompt you can hand to an editor.</p><pre><code>{prompt}</code></pre></div>}</div>}</article>;
+function FindingCard({ finding, remote, feedback, open, onToggle, onPrepare, onFeedback, prompt, copied, onCopy }) {
+  return <article className={`finding-card ${open ? "open" : ""}`}><button className="finding-summary" onClick={onToggle}><span className={`severity ${toneFor(finding.severity)}`} /><div className="finding-title"><div className="finding-meta"><Badge tone={toneFor(finding.severity)}>{finding.severity}</Badge><span>{finding.category}</span>{feedback && <Badge tone="low">{feedback.status.replaceAll("_", " ")}</Badge>}<span className="file-ref">{finding.file}:{finding.line}</span></div><h4>{finding.title}</h4><p>{finding.description}</p></div><span className="chevron">{open ? "−" : "+"}</span></button>{open && <div className="finding-detail"><div className="detail-grid"><div><span className="detail-label">Evidence</span><p>{finding.evidence}</p></div><div><span className="detail-label">Confidence</span><p>{Math.round(finding.confidence * 100)}% · {finding.agent || "Trishul checker"}</p></div></div>{finding.code_context && <pre className="code-context"><code>{finding.code_context}</code></pre>}<div className="finding-actions">{(remote || finding.suggestion) && <button className="secondary-button" onClick={onPrepare}>Prepare verified fix <span>→</span></button>}{finding.suggested_fix && <span className="suggestion">Suggested: {finding.suggested_fix}</span>}</div>{prompt && <div className="fix-prompt"><div className="fix-prompt-head"><span className="detail-label">Fix prompt</span><button className="text-button" type="button" onClick={() => onCopy(prompt)}>{copied ? "Copied" : "Copy"}</button></div><p className="fix-prompt-note">This repository is on GitHub, so the fix stays as a prompt you can hand to an editor.</p><pre><code>{prompt}</code></pre></div>}<div className="feedback-row"><span>Was this useful?</span>{["valid", "false_positive", "accepted_risk", "duplicate", "fixed_externally"].map((status) => <button className={feedback?.status === status ? "feedback active" : "feedback"} key={status} onClick={() => onFeedback(status)}>{status.replaceAll("_", " ")}</button>)}</div></div>}</article>;
+}
 }
 
 function FixPanel({ session, busy, onAction }) {

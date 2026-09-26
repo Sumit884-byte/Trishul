@@ -12,6 +12,9 @@ from .lens import read_lens
 from .orchestration import build_orchestration, merge_findings, plan
 from .peers import PEER_AGENT, consider_peers
 from .repository import RepositoryAnalyzer, public_repository
+from .readiness import calculate_readiness
+from .impact import build_impact_map
+from .context import attach_code_context
 from .reviewconfig import apply_ignores, load_review_config
 from .schemas import ChangeSummary, RepositorySummary, ReviewResponse
 from .verify import verify_findings
@@ -111,6 +114,7 @@ class ReviewOrchestrator:
                         "dropped": verification.dropped + extra_summary.dropped,
                     }
                 )
+        verified = attach_code_context(target, verified)
         reported = verified
         if config.profile == "chill":
             reported = [item for item in reported if item.severity == "high"]
@@ -155,6 +159,7 @@ class ReviewOrchestrator:
             status = "failed"
         else:
             status = "completed"
+        score, readiness_status, readiness_reasons = calculate_readiness(reported, verification, errors, config.block_merge_on)
         return ReviewResponse(
             repository=public_repository(repository, settings.max_context_files),
             change=change,
@@ -169,6 +174,14 @@ class ReviewOrchestrator:
             peers=peer_arguments,
             brief=brief,
             lens=lens,
+            readiness={"score": score, "status": readiness_status, "reasons": readiness_reasons},
+            impact=build_impact_map(repository, change),
+            policy={
+                "profile": config.profile,
+                "ignored_patterns": list(config.ignore),
+                "block_merge_on": list(config.block_merge_on),
+                "critical_paths": list(config.critical_paths),
+            },
         )
 
     def _load_documents(
