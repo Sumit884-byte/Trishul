@@ -34,6 +34,19 @@ python -m uvicorn apps.api.trishul.main:app --reload
 
 Open http://127.0.0.1:8000. The API docs are available at http://127.0.0.1:8000/docs.
 
+### React frontend
+
+The review workspace is a Vite-powered React app. Run the API and frontend in separate terminals:
+
+```powershell
+python -m uvicorn apps.api.trishul.main:app --reload
+cd apps/web
+npm.cmd install
+npm.cmd run dev
+```
+
+Open http://127.0.0.1:5173 during development. The Vite server proxies `/api` to FastAPI. For a single-server preview, run `npm.cmd run build` in `apps/web`; FastAPI serves `apps/web/dist` when that build exists.
+
 ## Environment
 
 Copy `.env.example` to `.env`. No API key is needed for the mock reviewer.
