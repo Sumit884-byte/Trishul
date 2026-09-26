@@ -31,18 +31,33 @@ def validate_commit_range(value: str) -> str:
     return value
 
 
+_BRACE_SUFFIXES = frozenset({".rs", ".go", ".java", ".php", ".js", ".jsx", ".ts", ".tsx"})
+_LOOP_START = re.compile(r"^(?:for|while)(?:\s|\()")
+
+
 def added_lines(patch: str) -> list[AddedLine]:
-    lines, _counts = parse_unified(patch)
+    lines, _counts, _removed = parse_unified(patch)
     return lines
 
 
-def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]]]:
+def removed_lines(patch: str) -> list[tuple[str, int]]:
+    _added, _counts, removed = parse_unified(patch)
+    return removed
+
+
+def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]], list[tuple[str, int]]]:
     added: list[AddedLine] = []
+    removed: list[tuple[str, int]] = []
     counts: dict[str, list[int]] = {}
     path: str | None = None
     new_line = 0
+    old_line = 0
     in_hunk = False
     loops: list[int] = []
+    brace_depth = 0
+    loop_depths: list[int] = []
+    pending_loop = False
+    brace_scoped = False
 
     for raw in patch.splitlines():
         if raw.startswith("diff --git "):
@@ -50,6 +65,8 @@ def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]]]:
             path = parsed[1] if parsed else None
             in_hunk = False
             loops = []
+            brace_depth, loop_depths, pending_loop = 0, [], False
+            brace_scoped = Path(path).suffix.lower() in _BRACE_SUFFIXES if path else False
             if path and path not in counts:
                 counts[path] = [0, 0]
             continue
@@ -57,15 +74,19 @@ def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]]]:
             continue
         hunk = _HUNK.match(raw)
         if hunk:
+            old_line = int(hunk.group(1))
             new_line = int(hunk.group(2))
             in_hunk = True
             loops = []
+            brace_depth, loop_depths, pending_loop = 0, [], False
             continue
         if raw.startswith("rename to ") and not in_hunk:
             path = _retarget(path, counts, _rename_path(raw))
+            brace_scoped = Path(path).suffix.lower() in _BRACE_SUFFIXES if path else False
             continue
         if raw.startswith("+++ ") and not in_hunk:
             path = _retarget(path, counts, _destination_path(raw))
+            brace_scoped = Path(path).suffix.lower() in _BRACE_SUFFIXES if path else False
             continue
         if not in_hunk or raw.startswith("\\"):
             continue
@@ -78,16 +99,40 @@ def parse_unified(patch: str) -> tuple[list[AddedLine], dict[str, list[int]]]:
                 loops.pop()
         if prefix == "+":
             counts[path][0] += 1
-            added.append(AddedLine(path, new_line, text, bool(loops)))
+            in_loop = bool(loops) or (brace_scoped and any(brace_depth >= depth for depth in loop_depths))
+            added.append(AddedLine(path, new_line, text, in_loop))
             new_line += 1
         elif prefix == "-":
             counts[path][1] += 1
+            removed.append((path, old_line))
+            old_line += 1
         else:
             new_line += 1
+            old_line += 1
         stripped = text.lstrip()
         if stripped.startswith(("for ", "while ", "for(", "while(")):
             loops.append(indent)
-    return added, counts
+        if brace_scoped:
+            brace_depth, loop_depths, pending_loop = _advance_braces(text, brace_depth, loop_depths, pending_loop)
+    return added, counts, removed
+
+
+def _advance_braces(text: str, brace_depth: int, loop_depths: list[int], pending_loop: bool) -> tuple[int, list[int], bool]:
+    starts = bool(_LOOP_START.match(text.lstrip()))
+    arm = pending_loop or starts
+    if starts and "{" not in text:
+        pending_loop = True
+    for char in text:
+        if char == "{":
+            brace_depth += 1
+            if arm:
+                loop_depths.append(brace_depth)
+                arm = False
+                pending_loop = False
+        elif char == "}":
+            loop_depths[:] = [depth for depth in loop_depths if depth < brace_depth]
+            brace_depth = max(0, brace_depth - 1)
+    return brace_depth, loop_depths, pending_loop
 
 
 class DiffParser:
@@ -106,9 +151,8 @@ class DiffParser:
             label = revision
         raw = _git(toplevel, base + ["--raw", "-z"] + _pathspec(pathspec))
         patch_result = _git(toplevel, base + ["--unified=3"] + _pathspec(pathspec))
-        files = _parse_raw_z(raw.stdout)
+        files = _apply_patch_counts(_parse_raw_z(raw.stdout), patch_result.stdout or "")
         patch = patch_result.stdout or ""
-        _apply_patch_counts(files, patch)
         truncated = False
         if source == "working":
             extra, extra_patch = _untracked(toplevel, pathspec, {item.path for item in files})
@@ -181,17 +225,58 @@ def _parse_raw_z(blob: str) -> list[ChangedFile]:
     return files
 
 
-def _apply_patch_counts(files: list[ChangedFile], patch: str) -> None:
-    _added, counts = parse_unified(patch)
-    by_path = {item.path: item for item in files}
+def _apply_patch_counts(files: list[ChangedFile], patch: str) -> list[ChangedFile]:
+    _added, counts, _removed = parse_unified(patch)
+    inferred = _statuses_from_patch(patch)
+    updated: list[ChangedFile] = []
+    seen: set[str] = set()
+    for item in files:
+        seen.add(item.path)
+        pair = counts.get(item.path)
+        if pair is None:
+            updated.append(item)
+            continue
+        additions, deletions = pair
+        updated.append(item.model_copy(update={"additions": additions, "deletions": deletions}))
     for path, (additions, deletions) in counts.items():
-        current = by_path.get(path)
-        if current is None:
-            current = ChangedFile(path=path, status="modified")
-            files.append(current)
-            by_path[path] = current
-        current.additions = additions
-        current.deletions = deletions
+        if path in seen:
+            continue
+        updated.append(
+            ChangedFile(
+                path=path,
+                status=inferred.get(path, "modified"),
+                additions=additions,
+                deletions=deletions,
+            )
+        )
+    return updated
+
+
+def _statuses_from_patch(patch: str) -> dict[str, str]:
+    statuses: dict[str, str] = {}
+    path: str | None = None
+    for raw in patch.splitlines():
+        if raw.startswith("diff --git "):
+            parsed = _split_diff_header(raw)
+            path = parsed[1] if parsed else None
+            if path and path not in statuses:
+                statuses[path] = "modified"
+            continue
+        if path is None:
+            continue
+        if raw.startswith("new file mode") or raw.startswith("--- /dev/null"):
+            statuses[path] = "added"
+        elif raw.startswith("deleted file mode") or raw.startswith("+++ /dev/null"):
+            statuses[path] = "deleted"
+        elif raw.startswith("rename to "):
+            path = _rename_path(raw)
+            statuses[path] = "renamed"
+        elif raw.startswith("+++ "):
+            dest = _destination_path(raw)
+            if dest and dest != path:
+                statuses.setdefault(dest, statuses.get(path, "modified"))
+                path = dest
+    return statuses
 
 
 def _untracked(toplevel: Path, pathspec: str | None, seen: set[str]) -> tuple[list[ChangedFile], str]:
@@ -345,14 +430,24 @@ def without_paths(patch: str, paths: set[str]) -> str:
     return "".join(kept)
 
 
+def patch_from_files(files: list[tuple[str, str]]) -> str:
+    parts: list[str] = []
+    for path, text in files:
+        lines = text.splitlines() or [""]
+        body = "\n".join(f"+{line}" for line in lines)
+        parts.append(f"diff --git a/{path} b/{path}\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{len(lines)} @@\n{body}\n")
+    return "".join(parts)
+
+
 def change_from_patch(patch: str, source: str) -> ChangeSummary:
     truncated = False
     if len(patch) > _MAX_PATCH:
         patch = patch[:_MAX_PATCH]
         truncated = True
-    _added, counts = parse_unified(patch)
+    _added, counts, _removed = parse_unified(patch)
+    inferred = _statuses_from_patch(patch)
     files = [
-        ChangedFile(path=path, status="modified", additions=additions, deletions=deletions)
+        ChangedFile(path=path, status=inferred.get(path, "modified"), additions=additions, deletions=deletions)
         for path, (additions, deletions) in counts.items()
     ]
     return ChangeSummary(

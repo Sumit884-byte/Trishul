@@ -9,4 +9,5 @@
 - When the profile is `balanced`, keep low-severity notes in the summary and out of the main finding list.
 - When the profile is `assertive`, include low-severity notes in the finding list.
 - Do not invent a line number, a file, or a test result.
-- Do not edit, commit, or push. A recommended fix stays in the summary until the user asks to apply it.
+- Do not edit, commit, or push. Do not post a review or comment on GitHub.
+- Reply with a summary until the user asks for the detail. A recommended fix stays in that detail until the user asks to apply it.

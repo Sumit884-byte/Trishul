@@ -4,8 +4,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from .config import ConfigError, get_settings
-from .config import resolve_repository
+from .config import ConfigError, get_settings, resolve_repository, route_review_source
+from .github import GitHubClient, GitHubError
 from .fixes import prepare_fix
 from .orchestrator import ReviewOrchestrator
 from .schemas import FixRequest, FixResponse, FixSession, ReviewRequest, ReviewResponse
@@ -46,15 +46,26 @@ async def create_review(request: ReviewRequest, _: None = Depends(require_token)
             request.diff_source,
             request.commit_range,
             request.pull_request,
+            request.publish,
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def repository_for_fix(repository_path: str | None, relative_file: str) -> Path:
+    _local, _pull, codebase = route_review_source(repository_path, None)
+    if codebase:
+        try:
+            return GitHubClient().materialize_file(codebase, relative_file)
+        except GitHubError as exc:
+            raise ConfigError(str(exc)) from exc
+    return resolve_repository(repository_path, get_settings())
+
+
 @app.post("/api/fixes/preview", response_model=FixResponse)
 def preview_fix(request: FixRequest, _: None = Depends(require_token)) -> FixResponse:
     try:
-        repository = resolve_repository(request.repository_path, get_settings())
+        repository = repository_for_fix(request.repository_path, request.finding.file)
         return prepare_fix(repository, request.finding)
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -63,7 +74,7 @@ def preview_fix(request: FixRequest, _: None = Depends(require_token)) -> FixRes
 @app.post("/api/fix-sessions", response_model=FixSession)
 def create_fix_session(request: FixRequest, _: None = Depends(require_token)) -> FixSession:
     try:
-        repository = resolve_repository(request.repository_path, get_settings())
+        repository = repository_for_fix(request.repository_path, request.finding.file)
         return fix_workflow.create(repository, request.finding, request.review_id)
     except (ConfigError, ValueError, OSError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

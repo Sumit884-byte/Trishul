@@ -135,10 +135,36 @@ def test_orchestrator_publishes_each_successful_agent(tmp_path, monkeypatch):
             return GitHubPublish(repository="acme/app", pull_request=7, url=snapshot.url, reviews=[])
 
     orchestrator = ReviewOrchestrator([BugAgent(), SecurityAgent()], github=FakeGitHub())
-    result = asyncio.run(orchestrator.review(str(repo), "working", pull_request="acme/app#7"))
+    result = asyncio.run(orchestrator.review(str(repo), "working", pull_request="acme/app#7", publish=True))
     assert result.status == "completed"
     assert posted["request"] == "acme/app#7"
     assert posted["agents"] == ["Bug Agent", "Security Agent"]
     assert any(item.agent == "Bug Agent" and item.line == 4 for item in posted["findings"])
     assert result.github.pull_request == 7
     assert result.change.source == "acme/app#7"
+
+
+def test_orchestrator_keeps_a_pull_request_review_local_until_publish_is_requested(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    repo = init_repo(tmp_path / "repo")
+    change = change_from_patch(_patch(), "acme/app#7")
+    snapshot = PullRequestSnapshot(
+        repository="acme/app",
+        number=7,
+        url="https://github.com/acme/app/pull/7",
+        commit="abc123",
+        head_ref="feature",
+        change=change,
+        summary=RepositorySummary(name="app", branch="feature", commit="abc123", file_count=1, files=["app.py"]),
+    )
+
+    class FakeGitHub:
+        def load(self, repository, pull_request, settings):
+            return snapshot
+
+        def publish(self, *args, **kwargs):
+            raise AssertionError("review must not post to GitHub unless publish is requested")
+
+    result = asyncio.run(ReviewOrchestrator([BugAgent(), SecurityAgent()], github=FakeGitHub()).review(str(repo), "working", pull_request="acme/app#7"))
+    assert result.github is None
+    assert result.status == "completed"

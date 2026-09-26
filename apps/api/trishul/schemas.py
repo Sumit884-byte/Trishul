@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 Severity = Literal["high", "medium", "low"]
-Category = Literal["bug", "security", "test", "performance", "maintainability"]
+Category = Literal["bug", "security", "test", "performance", "maintainability", "documentation"]
 DiffSource = Literal["working", "staged", "committed"]
 ReviewStatus = Literal["completed", "partial", "failed"]
 
@@ -53,6 +53,7 @@ class ChangeSummary(BaseModel):
     additions: int = 0
     deletions: int = 0
     patch: str = Field(default="", exclude=True)
+    documents: dict[str, str] = Field(default_factory=dict, exclude=True)
     truncated: bool = False
 
 
@@ -61,6 +62,7 @@ class ReviewRequest(BaseModel):
     diff_source: DiffSource = "working"
     commit_range: str | None = None
     pull_request: str | None = None
+    publish: bool = False
 
 
 class FixRequest(BaseModel):
@@ -162,6 +164,38 @@ class Walkthrough(BaseModel):
     profile: str = "balanced"
 
 
+CIStatus = Literal["passed", "failed", "skipped", "configured", "unknown"]
+Verdict = Literal["Approve", "Request Changes", "Comment"]
+
+
+class CIJob(BaseModel):
+    name: str
+    status: CIStatus
+    detail: str
+
+
+class CISummary(BaseModel):
+    available: bool
+    note: str
+    jobs: list[CIJob] = []
+    coverage: str
+
+
+class ReviewBrief(BaseModel):
+    ci: CISummary
+    verdict: Verdict
+    justification: str
+
+
+class ReviewLens(BaseModel):
+    author: str = "IBM Bob"
+    user_change: str
+    signals: list[str] = []
+    questions: list[str] = []
+    test_gaps: list[str] = []
+    related_tests: list[str] = []
+
+
 class VerificationSummary(BaseModel):
     checked: int
     kept: int
@@ -199,6 +233,15 @@ class Orchestration(BaseModel):
     summary: str
 
 
+class PeerArgument(BaseModel):
+    tool: str
+    stance: Literal["agree", "disagree"]
+    file: str | None = None
+    line: int | None = None
+    reason: str
+    adopted: bool = False
+
+
 class ReviewPolicy(BaseModel):
     profile: str = "balanced"
     ignored_patterns: list[str] = []
@@ -217,6 +260,9 @@ class ReviewResponse(BaseModel):
     github: GitHubPublish | None = None
     walkthrough: Walkthrough | None = None
     orchestration: Orchestration | None = None
+    peers: list[PeerArgument] = []
+    brief: ReviewBrief | None = None
+    lens: ReviewLens | None = None
     readiness: MergeReadiness | None = None
     impact: ImpactSummary | None = None
     policy: ReviewPolicy | None = None
