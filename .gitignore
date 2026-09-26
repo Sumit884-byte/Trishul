@@ -6,3 +6,4 @@ __pycache__/
 .trishul/
 dist/
 node_modules/
+.vite/
