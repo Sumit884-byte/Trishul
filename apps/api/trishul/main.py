@@ -22,6 +22,7 @@ app.add_middleware(
 orchestrator = ReviewOrchestrator()
 fix_workflow = FixWorkflow()
 WEB_ROOT = Path(__file__).parents[2] / "web"
+WEB_DIST_INDEX = WEB_ROOT / "dist" / "index.html"
 
 
 def require_token(authorization: str | None = Header(default=None)) -> None:
@@ -118,4 +119,6 @@ def discard_fix_session(session_id: str, _: None = Depends(require_token)) -> Fi
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
-    return FileResponse(WEB_ROOT / "index.html")
+    # Vite owns the frontend build. Keep the source page as a useful fallback
+    # for API-only installs, while serving the compiled app when available.
+    return FileResponse(WEB_DIST_INDEX if WEB_DIST_INDEX.exists() else WEB_ROOT / "index.html")
