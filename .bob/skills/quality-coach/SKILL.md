@@ -32,13 +32,16 @@ For each risk that cites an added line, record:
 
 Drop anything that does not cite an added line.
 
-## Summary
+## Reply
 
-End with this structure:
+Reply in chat. Do not post a GitHub review, issue comment, or inline comment, and do not run `gh` to write on the pull request.
+
+The reply is a summary until the user asks for the detail:
 
 1. What changed, in a few sentences.
-2. Findings, highest severity first.
-3. Recommended fixes. Do not apply them.
-4. What a human should still check, including missing tests when source changed and no test file did.
+2. Readiness when you can state it, plus how many findings are high, medium, and low.
+3. One line on what a human should still check.
+
+Do not list files, lines, evidence, or fixes in that summary. When the user asks for the detail, list each cited finding with its severity, file, line, why it matters, and one recommended fix. Do not apply fixes.
 
 If nothing qualifies, say the diff has no cited findings and name what you skipped.

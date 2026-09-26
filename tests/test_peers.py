@@ -154,7 +154,7 @@ def test_orchestrator_adopts_an_outside_claim_and_posts_it(tmp_path, monkeypatch
             return GitHubPublish(repository="acme/app", pull_request=7, url=snapshot.url, reviews=[])
 
     result = asyncio.run(
-        ReviewOrchestrator([BugAgent()], github=FakeGitHub()).review(str(repo), "working", pull_request="acme/app#7")
+        ReviewOrchestrator([BugAgent()], github=FakeGitHub()).review(str(repo), "working", pull_request="acme/app#7", publish=True)
     )
     peer = next(item for item in result.findings if item.agent == "Peer review")
     assert peer.category == "test"

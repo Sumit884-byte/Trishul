@@ -46,6 +46,7 @@ async def create_review(request: ReviewRequest, _: None = Depends(require_token)
             request.diff_source,
             request.commit_range,
             request.pull_request,
+            request.publish,
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -40,6 +40,7 @@ class ReviewOrchestrator:
         diff_source: str,
         commit_range: str | None = None,
         pull_request: str | None = None,
+        publish: bool = False,
     ) -> ReviewResponse:
         settings = get_settings()
         repository_path, pull_request, codebase = route_review_source(repository_path, pull_request)
@@ -137,7 +138,7 @@ class ReviewOrchestrator:
         if any(item.agent == PEER_AGENT for item in reported) and PEER_AGENT not in publish_names:
             publish_names.append(PEER_AGENT)
         github_publish = None
-        if snapshot is not None and snapshot.number and publish_names:
+        if publish and snapshot is not None and snapshot.number and publish_names:
             try:
                 github_publish = await asyncio.to_thread(
                     self.github.publish,

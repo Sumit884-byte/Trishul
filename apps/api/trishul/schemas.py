@@ -62,6 +62,7 @@ class ReviewRequest(BaseModel):
     diff_source: DiffSource = "working"
     commit_range: str | None = None
     pull_request: str | None = None
+    publish: bool = False
 
 
 class FixRequest(BaseModel):

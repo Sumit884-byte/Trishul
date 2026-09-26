@@ -13,4 +13,4 @@ Review this scope: $1
 
 When $1 is empty, review uncommitted changes, including non-ignored untracked files, and do not stage them. When $1 contains `..` or `...`, review that range only. When $1 is a branch name, review `<branch>...HEAD` so the working tree stays out of the review.
 
-Explain each finding, recommend a fix, and write the summary. Do not edit files.
+Reply in chat with a summary: what changed, readiness, and finding counts. List each finding only when the user asks for the detail. Do not post on GitHub. Do not edit files.

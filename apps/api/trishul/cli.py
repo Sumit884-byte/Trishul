@@ -21,6 +21,8 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--diff", choices=("working", "staged", "committed"), default="working", help="Diff source (default: working)")
     review.add_argument("--range", dest="commit_range", help="Commit range, for example main...HEAD")
     review.add_argument("--pr", dest="pull_request", help="GitHub PR URL, owner/repo#number, or PR number")
+    review.add_argument("--publish", action="store_true", help="Post reviews on the pull request. Omitted runs stay in this terminal.")
+    review.add_argument("--detail", action="store_true", help="Print each finding. The default output is a summary.")
     review.add_argument("--json", action="store_true", help="Print the complete review as JSON")
     review.add_argument("--proof", type=Path, help="Write a Markdown proof report to this path")
     return parser
@@ -32,6 +34,7 @@ async def run_review(args: argparse.Namespace) -> ReviewResponse:
         args.diff,
         args.commit_range,
         args.pull_request,
+        args.publish,
     )
 
 
@@ -77,14 +80,27 @@ def print_summary(review: ReviewResponse) -> None:
     print(f"\nTrishul review · {review.repository.name} · {review.repository.branch}")
     print(f"  {len(review.change.files)} files  +{review.change.additions}/-{review.change.deletions}  ·  {len(review.findings)} findings")
     print(f"  Readiness: {decision} ({score}/100)")
+    counts = {"high": 0, "medium": 0, "low": 0}
+    for finding in review.findings:
+        counts[finding.severity] = counts.get(finding.severity, 0) + 1
     if review.findings:
-        print("\nFindings:")
-        for finding in review.findings:
-            print(f"  [{finding.severity.upper()}] {finding.file}:{finding.line} — {finding.title}")
+        print(f"  High: {counts['high']}  Medium: {counts['medium']}  Low: {counts['low']}")
     if review.errors:
         print("\nWarnings:")
         for error in review.errors:
             print(f"  - {error}")
+
+
+def print_detail(review: ReviewResponse) -> None:
+    print_summary(review)
+    if not review.findings:
+        return
+    print("\nFindings:")
+    for finding in review.findings:
+        print(f"  [{finding.severity.upper()}] {finding.file}:{finding.line} — {finding.title}")
+        print(f"    {finding.description}")
+        if finding.suggested_fix:
+            print(f"    Fix: {finding.suggested_fix}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.json:
         print(json.dumps(review.model_dump(mode="json"), indent=2))
+    elif args.detail:
+        print_detail(review)
     else:
         print_summary(review)
     if args.proof:
