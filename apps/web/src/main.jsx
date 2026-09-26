@@ -151,7 +151,9 @@ function downloadProof(review, session) {
 function App() {
   const [form, setForm] = useState(initialForm), [review, setReview] = useState(null), [session, setSession] = useState(null), [baseline, setBaseline] = useState(null);
   const [history, setHistory] = useState(() => { try { return JSON.parse(localStorage.getItem("trishul.review-history") || "[]"); } catch { return []; } });
-  const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [expanded, setExpanded] = useState(null), [promptKey, setPromptKey] = useState(null), [copied, setCopied] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => { try { return localStorage.getItem("trishul.theme") === "dark"; } catch { return false; } });
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [expanded, setExpanded] = useState(null);
+  const [promptKey, setPromptKey] = useState(null), [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState(() => { try { return JSON.parse(localStorage.getItem("trishul.finding-feedback") || "{}"); } catch { return {}; } });
   const update = (key) => (event) => setForm({ ...form, [key]: event.target.value });
   function routeSource(current) {
@@ -221,8 +223,8 @@ function App() {
     setFeedback((previous) => { const next = { ...previous, [key]: { status, updatedAt: new Date().toISOString() } }; localStorage.setItem("trishul.finding-feedback", JSON.stringify(next)); return next; });
   }
   const findings = review?.findings || [], readiness = review?.readiness, repository = review?.repository;
-  return <div className="app-shell">
-    <header className="topbar"><a className="brand" href="#top"><Mark /><span>trishul</span></a></header>
+  return <div className={`app-shell ${darkMode ? "dark" : ""}`}>
+    <header className="topbar"><a className="brand" href="#top"><Mark /><span>trishul</span></a><div className="topbar-right"><span className="eyebrow">LOCAL REVIEW WORKSPACE</span><span className="status-dot" /><span className="muted">API connected</span><button className="theme-toggle" onClick={() => { const next = !darkMode; setDarkMode(next); try { localStorage.setItem("trishul.theme", next ? "dark" : "light"); } catch {} }} aria-label="Toggle dark mode">{darkMode ? "☀ Light" : "◐ Dark"}</button></div></header>
     <main className="layout" id="top">
       <aside className="sidebar"><div className="intro"><p className="kicker">Code review, with receipts.</p><h1>See what changed.<br /><em>Know what ships.</em></h1><p className="intro-copy">A calm, repository-aware review for the work in front of you.</p></div>
         <form className="review-form" onSubmit={runReview}><div className="section-label"><span>01</span> Review source</div>
