@@ -1,0 +1,83 @@
+name: Trishul review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    name: Evidence-driven review
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Trishul
+        run: python -m pip install -r requirements.txt
+
+      - name: Run Trishul review
+        id: trishul
+        continue-on-error: true
+        env:
+          TRISHUL_REPOSITORY: .
+          TRISHUL_ALLOWED_ROOT: .
+          TRISHUL_LLM_PROVIDER: mock
+        run: |
+          set -o pipefail
+          python -m apps.api.trishul.cli review \
+            --range "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" \
+            --proof .trishul/review-proof.md | tee .trishul/review-summary.txt
+          exit ${PIPESTATUS[0]}
+
+      - name: Add review to job summary
+        if: always()
+        run: |
+          echo "## Trishul review" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f .trishul/review-summary.txt ]; then
+            cat .trishul/review-summary.txt >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The review did not produce a summary." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload review proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trishul-review-proof
+          path: .trishul/review-proof.md
+          if-no-files-found: warn
+
+      - name: Update pull request review comment
+        if: always() && hashFiles('.trishul/review-proof.md') != ''
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- trishul-review -->';
+            const proof = fs.readFileSync('.trishul/review-proof.md', 'utf8');
+            const body = `${marker}\n## Trishul review\n\n<details><summary>Open review proof</summary>\n\n${proof}\n\n</details>`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+      - name: Fail when the review is not ready
+        if: steps.trishul.outcome == 'failure'
+        run: exit 1
