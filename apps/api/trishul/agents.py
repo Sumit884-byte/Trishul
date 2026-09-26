@@ -103,6 +103,16 @@ BUG_RULES = [
 
 SECURITY_RULES = [
     _rule(
+        r"^\s*return\s+True\s*$",
+        severity="high",
+        category="security",
+        title="Authorization helper grants access unconditionally",
+        description="This authorization helper returns True without checking the requested resource or user permissions.",
+        suggested_fix="Require the authenticated user to satisfy the resource-specific authorization check.",
+        confidence=0.86,
+        suffixes=_PY,
+    ),
+    _rule(
         r"\beval\s*\(",
         severity="high",
         category="security",
@@ -270,6 +280,8 @@ def _findings_for(change: ChangeSummary, rules: list[Rule]) -> list[Finding]:
         suffix = Path(line.path).suffix.lower()
         for rule in rules:
             if suffix not in rule.suffixes:
+                continue
+            if rule.title == "Authorization helper grants access unconditionally" and Path(line.path).name != "auth.py":
                 continue
             if rule.in_loop and not line.in_loop:
                 continue
