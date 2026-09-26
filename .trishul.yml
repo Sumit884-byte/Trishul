@@ -1,4 +1,5 @@
 # Trishul review settings. profile: chill | balanced | assertive
+# large_change: 300
 profile: balanced
 block_merge_on:
   - security

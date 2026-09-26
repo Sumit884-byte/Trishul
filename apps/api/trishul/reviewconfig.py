@@ -3,6 +3,9 @@ from pathlib import Path
 import fnmatch
 import subprocess
 
+import yaml
+
+from .config import ConfigError
 from .diff import without_paths
 from .schemas import ChangeSummary
 
@@ -28,6 +31,7 @@ class ReviewConfig:
     ignore: tuple[str, ...] = field(default_factory=lambda: DEFAULT_IGNORES)
     block_merge_on: tuple[str, ...] = ()
     critical_paths: tuple[str, ...] = ()
+    large_change: int = 300
 
 
 def load_review_config(repository: Path) -> ReviewConfig:
@@ -78,33 +82,40 @@ def _config_roots(repository: Path) -> list[Path]:
 
 
 def _parse(text: str) -> dict:
-    profile = None
-    ignores: list[str] = []
-    block_merge_on: list[str] = []
-    critical_paths: list[str] = []
-    list_key = None
-    for raw in text.splitlines():
-        line = raw.split("#", 1)[0].rstrip()
-        if not line.strip():
-            continue
-        stripped = line.strip()
-        if list_key and (line[:1].isspace() or stripped.startswith("- ")):
-            item = stripped[2:].strip() if stripped.startswith("- ") else stripped
-            item = item.strip("\"'")
-            if item:
-                {"ignore": ignores, "block_merge_on": block_merge_on, "critical_paths": critical_paths}[list_key].append(item)
-            continue
-        list_key = None
-        key, separator, value = stripped.partition(":")
-        if not separator:
-            continue
-        if key.strip() == "profile" and value.strip():
-            profile = value.strip().strip("\"'")
-        elif key.strip() == "ignore":
-            list_key = "ignore"
-        elif key.strip() in {"block_merge_on", "critical_paths"}:
-            list_key = key.strip()
-    return {"profile": profile, "ignore": ignores, "block_merge_on": block_merge_on, "critical_paths": critical_paths}
+    try:
+        loaded = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Could not read .trishul.yml: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise ConfigError(".trishul.yml must be a mapping")
+    profile = loaded.get("profile")
+    return {
+        "profile": profile.strip() if isinstance(profile, str) else None,
+        "ignore": _string_list(loaded, "ignore"),
+        "block_merge_on": _string_list(loaded, "block_merge_on"),
+        "critical_paths": _string_list(loaded, "critical_paths"),
+        "large_change": _positive_int(loaded, "large_change"),
+    }
+
+
+def _string_list(loaded: dict, key: str) -> list[str]:
+    value = loaded.get(key)
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return [item for item in value if item]
+    raise ConfigError(f".trishul.yml {key} must be a list of strings")
+
+
+def _positive_int(loaded: dict, key: str) -> int | None:
+    if key not in loaded or loaded[key] is None:
+        return None
+    value = loaded[key]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ConfigError(f".trishul.yml {key} must be a positive integer")
+    return value
 
 
 def _merge(config: ReviewConfig, parsed: dict) -> ReviewConfig:
@@ -115,6 +126,7 @@ def _merge(config: ReviewConfig, parsed: dict) -> ReviewConfig:
         ignore=tuple(dict.fromkeys((*config.ignore, *extra))),
         block_merge_on=tuple(dict.fromkeys((*config.block_merge_on, *(parsed.get("block_merge_on") or [])))),
         critical_paths=tuple(dict.fromkeys((*config.critical_paths, *(parsed.get("critical_paths") or [])))),
+        large_change=parsed["large_change"] or config.large_change,
     )
 
 

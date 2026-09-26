@@ -1,6 +1,6 @@
 # Trishul
 
-Trishul is an AI-powered, repository-aware code review agent. It reviews a local git diff or a GitHub pull request, writes a walkthrough and pre-merge checklist, and shows findings in a small web UI. With a pull request selected, each agent also submits its own GitHub review, including committable suggestions where a one-line fix is safe.
+Trishul is an AI-powered, repository-aware code review agent. It reviews a local git diff or a GitHub pull request, writes a walkthrough and pre-merge checklist, and shows findings in a small web UI. A review stays in the terminal, the page, or chat. Trishul posts on the pull request only when you pass `--publish`.
 
 ## Architecture
 
@@ -58,6 +58,8 @@ python -m apps.api.trishul.cli review --range main...HEAD
 python -m apps.api.trishul.cli review --pr https://github.com/owner/repo/pull/42
 ```
 
+That command prints a summary: file counts, readiness, and how many findings are high, medium, and low. Pass `--detail` to print each finding. Pass `--publish` to post the agent reviews on the pull request. Without `--publish`, Trishul does not comment.
+
 Use `--json` for CI or scripts and `--proof` to write a shareable Markdown report:
 
 ```powershell
@@ -69,7 +71,7 @@ The command exits with `0` when the review is ready to merge, `1` when attention
 
 ### GitHub Actions
 
-The repository includes `.github/workflows/trishul-review.yml`. Copy that workflow into a repository to review every pull request automatically. It uses the deterministic mock provider by default, adds the review output to the Actions job summary, uploads a Markdown proof report, and fails the check when the review is not ready to merge.
+The repository includes `.github/workflows/trishul-review.yml`. Copy that workflow into the repository that receives pull requests. It runs there when a pull request targets that repository. The head branch can be in the same repository or in a fork. The job fetches `refs/pull/<number>/head`, which GitHub keeps on the target repository for both cases, and reviews that head against the base commit. It uses the deterministic mock provider by default, adds the review output to the Actions job summary, uploads a Markdown proof report, and fails the check when the review is not ready to merge. The workflow does not run for a pull request opened against a different repository.
 
 The workflow does not require an API key. For an OpenAI-backed workflow, replace `TRISHUL_LLM_PROVIDER: mock` with `openai` and configure `OPENAI_API_KEY` as a repository secret. Do not expose secrets to untrusted fork pull requests.
 
@@ -83,7 +85,7 @@ git config core.hooksPath .githooks
 
 After that, normal `git push` runs Trishul against the commits being pushed and stops when the review needs attention. To intentionally bypass it for an emergency push, use `git push --no-verify`.
 
-The GitHub Actions workflow also updates a single `Trishul review` comment on the pull request. It replaces that comment on every new commit, so the PR keeps one current readiness decision instead of accumulating duplicate bot comments. Fork pull requests may not allow write permissions; the workflow still publishes the job summary and proof artifact in that case.
+The GitHub Actions workflow writes the summary to the job log and uploads the proof report. It does not comment on the pull request.
 
 ### VS Code extension
 
@@ -103,7 +105,7 @@ Copy `.env.example` to `.env`. No API key is needed for the mock reviewer.
 
 `TRISHUL_ALLOWED_ROOT` confines `repository_path` to that directory. The response omits the raw patch and caps the file list at `TRISHUL_MAX_CONTEXT_FILES`. Set `TRISHUL_API_TOKEN` to require `Authorization: Bearer` on review and fix-session endpoints. The page can review the working tree, the index, or a commit range.
 
-Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pull request diff, posts a walkthrough, and each agent submits its own GitHub review. Comments on a single changed line can include a committable suggestion. A number uses `TRISHUL_GITHUB_REPO` or the `origin` remote. Publishing uses the GitHub CLI (`gh auth login`).
+Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pull request diff and keeps the result local. A number uses `TRISHUL_GITHUB_REPO` or the `origin` remote. Posting uses the GitHub CLI (`gh auth login`) and happens only with `--publish` or `publish: true` on the review API.
 
 `.trishul.yml` sets `profile` to `chill` (high severity only), `balanced` (low-severity notes stay in the walkthrough), or `assertive` (nits are inline comments). `ignore` adds path globs on top of the default lockfile and generated-file skips.
 
@@ -117,7 +119,7 @@ Every review also produces an evidence-based merge-readiness decision: READY TO 
 
 Open this repository in IBM Bob so it loads the `.bob` directory. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. Bob's built-in `/review` is a separate command and does not use these rules.
 
-The quality-coach mode can read the repo. It cannot edit files or run a shell. Paste the diff yourself, then send the command.
+The quality-coach mode can read the repo. It cannot edit files or run a shell. Paste the diff yourself, then send the command. Bob replies with a summary: what changed, the readiness, and finding counts. It lists each finding only after you ask for the detail. It does not comment on GitHub.
 
 For uncommitted work, paste the output of these commands and send `/coach`. Untracked files from the third command are reviewed as additions and are not staged.
 
@@ -139,6 +141,6 @@ pytest
 
 ## Current status
 
-Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, GitHub pull request reviews from each agent, the review API, the review page, and an IBM Bob quality coach at `/coach`.
+Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, optional GitHub posting with `--publish`, the review API, the review page, and an IBM Bob quality coach at `/coach`.
 
 `tests/test_benchmark.py` checks the planted sample and a clean change that already has tests.
