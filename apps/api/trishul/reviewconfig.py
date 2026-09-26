@@ -26,6 +26,8 @@ _PROFILES = {"chill", "balanced", "assertive"}
 class ReviewConfig:
     profile: str = "balanced"
     ignore: tuple[str, ...] = field(default_factory=lambda: DEFAULT_IGNORES)
+    block_merge_on: tuple[str, ...] = ()
+    critical_paths: tuple[str, ...] = ()
 
 
 def load_review_config(repository: Path) -> ReviewConfig:
@@ -78,27 +80,31 @@ def _config_roots(repository: Path) -> list[Path]:
 def _parse(text: str) -> dict:
     profile = None
     ignores: list[str] = []
-    in_ignore = False
+    block_merge_on: list[str] = []
+    critical_paths: list[str] = []
+    list_key = None
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].rstrip()
         if not line.strip():
             continue
         stripped = line.strip()
-        if in_ignore and (line[:1].isspace() or stripped.startswith("- ")):
+        if list_key and (line[:1].isspace() or stripped.startswith("- ")):
             item = stripped[2:].strip() if stripped.startswith("- ") else stripped
             item = item.strip("\"'")
             if item:
-                ignores.append(item)
+                {"ignore": ignores, "block_merge_on": block_merge_on, "critical_paths": critical_paths}[list_key].append(item)
             continue
-        in_ignore = False
+        list_key = None
         key, separator, value = stripped.partition(":")
         if not separator:
             continue
         if key.strip() == "profile" and value.strip():
             profile = value.strip().strip("\"'")
         elif key.strip() == "ignore":
-            in_ignore = True
-    return {"profile": profile, "ignore": ignores}
+            list_key = "ignore"
+        elif key.strip() in {"block_merge_on", "critical_paths"}:
+            list_key = key.strip()
+    return {"profile": profile, "ignore": ignores, "block_merge_on": block_merge_on, "critical_paths": critical_paths}
 
 
 def _merge(config: ReviewConfig, parsed: dict) -> ReviewConfig:
@@ -107,6 +113,8 @@ def _merge(config: ReviewConfig, parsed: dict) -> ReviewConfig:
     return ReviewConfig(
         profile=profile if profile in _PROFILES else config.profile,
         ignore=tuple(dict.fromkeys((*config.ignore, *extra))),
+        block_merge_on=tuple(dict.fromkeys((*config.block_merge_on, *(parsed.get("block_merge_on") or [])))),
+        critical_paths=tuple(dict.fromkeys((*config.critical_paths, *(parsed.get("critical_paths") or [])))),
     )
 
 
