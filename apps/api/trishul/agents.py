@@ -31,11 +31,17 @@ class Rule:
     suffixes: frozenset[str]
     in_loop: bool = False
     suggest: Callable[[str], str | None] | None = None
+    filename_pattern: re.Pattern[str] | None = None
 
 
 _PY = frozenset({".py"})
 _JS = frozenset({".js", ".jsx", ".ts", ".tsx"})
 _CODE = _PY | _JS | frozenset({".go", ".rb", ".java", ".php", ".rs"})
+_AUTH_FILE = re.compile(
+    r"(^|/)(auth|authorization|permissions|access)([-_.][^/]*)?\.py$",
+    re.IGNORECASE,
+)
+_DEFAULT_LARGE_CHANGE = 300
 
 
 def _rule(pattern: str, **kwargs) -> Rule:
@@ -111,6 +117,7 @@ SECURITY_RULES = [
         suggested_fix="Require the authenticated user to satisfy the resource-specific authorization check.",
         confidence=0.86,
         suffixes=_PY,
+        filename_pattern=_AUTH_FILE,
     ),
     _rule(
         r"\beval\s*\(",
@@ -263,9 +270,6 @@ PERFORMANCE_RULES = [
     ),
 ]
 
-_LARGE_CHANGE = 300
-
-
 def _is_comment(text: str) -> bool:
     stripped = text.lstrip()
     return stripped.startswith("#") or stripped.startswith("//")
@@ -281,7 +285,7 @@ def _findings_for(change: ChangeSummary, rules: list[Rule]) -> list[Finding]:
         for rule in rules:
             if suffix not in rule.suffixes:
                 continue
-            if rule.title == "Authorization helper grants access unconditionally" and Path(line.path).name != "auth.py":
+            if rule.filename_pattern is not None and rule.filename_pattern.search(line.path.replace("\\", "/")) is None:
                 continue
             if rule.in_loop and not line.in_loop:
                 continue
@@ -350,16 +354,19 @@ class PerformanceAgent(ReviewAgent):
 class MaintainabilityAgent(ReviewAgent):
     name = "Maintainability Agent"
 
+    def __init__(self, large_change: int = _DEFAULT_LARGE_CHANGE):
+        self.large_change = large_change
+
     def assign(self, change: ChangeSummary) -> tuple[bool, str]:
-        large = [item.path for item in change.files if item.additions >= _LARGE_CHANGE]
+        large = [item.path for item in change.files if item.additions >= self.large_change]
         if large:
             return True, "A changed file adds enough lines to review its size"
-        return False, "No changed file adds 300 or more lines"
+        return False, f"No changed file adds {self.large_change} or more lines"
 
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         findings = []
         for changed in change.files:
-            if changed.additions < _LARGE_CHANGE:
+            if changed.additions < self.large_change:
                 continue
             line = _first_added_line(change.patch, changed.path)
             findings.append(
@@ -384,28 +391,27 @@ class TestGapAgent(ReviewAgent):
     def assign(self, change: ChangeSummary) -> tuple[bool, str]:
         if not _source_changes(change):
             return False, "No source file with additions is in this diff"
-        if any(_is_test_path(item.path) for item in change.files):
-            return False, "A test file is already in this diff"
-        return True, "Source changed and the diff does not include a test file"
+        if _diff_updates_tests(change):
+            return False, "This diff already adds or updates a test"
+        return True, "Source changed and the diff does not include a test"
 
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         sources = _source_changes(change)
-        if not sources or any(_is_test_path(item.path) for item in change.files):
+        if not sources or _diff_updates_tests(change):
             return []
-        target = sources[0]
-        names = ", ".join(item.path for item in sources[:5])
         return [
             Finding(
                 severity="medium",
                 category="test",
-                file=target.path,
-                line=_first_added_line(change.patch, target.path),
+                file=item.path,
+                line=_first_added_line(change.patch, item.path),
                 title="Changed source has no test update",
-                description=f"This diff adds source code in {names} and does not add or update a test file.",
-                evidence=f"Added source files: {names}.",
+                description=f"This diff adds source code in {item.path} and does not add or update a test file.",
+                evidence=f"Added source file: {item.path}.",
                 confidence=0.72,
                 suggested_fix="Add or update a regression test that fails before the fix and passes after it.",
             )
+            for item in sources
         ]
 
 
@@ -434,13 +440,40 @@ def _source_changes(change: ChangeSummary) -> list:
     ]
 
 
+_INLINE_TEST = re.compile(
+    r"#\[\s*(?:[\w:]+::)?test\s*\]|#\[\s*cfg\(\s*test\s*\)\s*\]|\bfunc\s+Test[A-Z_]|\bdef\s+test_"
+)
+
+
+def _diff_updates_tests(change: ChangeSummary) -> bool:
+    if any(_is_test_path(item.path) for item in change.files):
+        return True
+    return any(_INLINE_TEST.search(line.text) for line in added_lines(change.patch))
+
+
 def _is_test_path(path: str) -> bool:
     name = Path(path).name
+    lowered = name.lower()
     return (
         name.startswith("test_")
-        or name.endswith(("_test.py", ".test.js", ".test.ts", ".test.tsx", ".spec.js", ".spec.ts", ".spec.tsx"))
+        or lowered.endswith((
+            "_test.py",
+            "_test.go",
+            "_test.rs",
+            "_spec.rb",
+            ".test.js",
+            ".test.ts",
+            ".test.tsx",
+            ".spec.js",
+            ".spec.ts",
+            ".spec.tsx",
+            "test.java",
+            "tests.java",
+            "test.php",
+        ))
         or "/tests/" in f"/{path}"
-        or path.startswith("tests/")
+        or "/test/" in f"/{path}"
+        or path.startswith(("tests/", "test/"))
     )
 
 

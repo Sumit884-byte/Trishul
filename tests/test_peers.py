@@ -59,6 +59,39 @@ def test_agrees_with_a_line_cited_security_claim_and_rejects_the_rest():
     assert "except:" in findings[0].evidence
 
 
+def test_peer_adopts_a_behavior_claim_without_a_line_and_skips_comment_cleanup():
+    change = _change()
+    arguments, findings = consider_peers(
+        [
+            {
+                "author": "coderabbitai[bot]",
+                "path": "app.py",
+                "line": None,
+                "body": "The early return charges the prior worker without charging the pin. Handle this at Line 4.",
+            },
+            {
+                "author": "dynamo-review-agent[bot]",
+                "path": "app.py",
+                "line": 4,
+                "body": "An empty map defers the request, whereas the worker is still available.",
+            },
+            {
+                "author": "dynamo-review-agent[bot]",
+                "path": "app.py",
+                "line": 4,
+                "body": "Remove this test heading. The test name already states the regression.",
+            },
+        ],
+        change,
+        [],
+    )
+    assert [item.adopted for item in arguments] == [True, False, False]
+    assert findings[0].category == "bug"
+    assert findings[0].line == 4
+    assert "Peer review" in arguments[1].reason
+    assert "delete a comment" in arguments[2].reason
+
+
 def test_agreement_does_not_duplicate_a_finding_on_the_same_line():
     change = _change()
     existing = Finding(
@@ -116,7 +149,7 @@ def test_outside_comments_reads_paginated_review_comments():
         )
 
     comments = GitHubClient(runner).outside_comments(snapshot)
-    assert comments == [{"author": "coderabbitai[bot]", "body": "sql injection", "path": "app.py", "line": 4}]
+    assert comments == [{"author": "coderabbitai[bot]", "body": "sql injection", "path": "app.py", "line": 4, "diff_hunk": None}]
     assert len(_json_items('[{"a": 1}][{"b": 2}]')) == 2
 
 

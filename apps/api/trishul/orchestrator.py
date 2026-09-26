@@ -2,7 +2,7 @@ import asyncio
 import inspect
 from pathlib import Path
 
-from .agents import DOC_SUFFIXES, ReviewAgent
+from .agents import DOC_SUFFIXES, MaintainabilityAgent, ReviewAgent
 from .ci import gather_ci
 from .config import ConfigError, get_settings, resolve_repository, route_review_source
 from .diff import DiffError, DiffParser
@@ -73,7 +73,10 @@ class ReviewOrchestrator:
                 change = await asyncio.to_thread(self.parser.parse, str(target), diff_source, commit_range)
             except DiffError as exc:
                 return self._failed(repository, diff_source, [str(exc)], settings.max_context_files)
-        config = load_review_config(target)
+        try:
+            config = load_review_config(target)
+        except ConfigError as exc:
+            return self._failed(repository, change.source, [str(exc)], settings.max_context_files, change)
         change, ignored = apply_ignores(change, config.ignore)
         change = await asyncio.to_thread(self._load_documents, change, target, snapshot)
         try:
@@ -81,6 +84,9 @@ class ReviewOrchestrator:
         except ConfigError as exc:
             return self._failed(repository, change.source, [str(exc)], settings.max_context_files, change)
 
+        for agent in agents:
+            if isinstance(agent, MaintainabilityAgent):
+                agent.large_change = config.large_change
         assignments = plan(agents, change)
         selected = [agent for agent, assignment in zip(agents, assignments) if assignment.selected]
         results = await asyncio.gather(*(agent.review(repository, change) for agent in selected), return_exceptions=True)
@@ -152,14 +158,7 @@ class ReviewOrchestrator:
                 errors.extend(github_publish.errors)
             except GitHubError as exc:
                 errors.append(str(exc))
-        if errors and not any(not message.startswith("Diff patch") for message in errors):
-            status = "completed"
-        elif errors and (reported or successful):
-            status = "partial"
-        elif errors:
-            status = "failed"
-        else:
-            status = "completed"
+        status = _review_status(errors, bool(reported), bool(successful))
         score, readiness_status, readiness_reasons = calculate_readiness(reported, verification, errors, config.block_merge_on)
         return ReviewResponse(
             repository=public_repository(repository, settings.max_context_files),
@@ -222,6 +221,14 @@ class ReviewOrchestrator:
             status="failed",
             errors=errors,
         )
+
+
+def _review_status(errors: list[str], reported: bool, successful: bool) -> str:
+    if not errors or all(message.startswith("Diff patch") for message in errors):
+        return "completed"
+    if reported or successful:
+        return "partial"
+    return "failed"
 
 
 def _publish_extra(publish, brief) -> dict:

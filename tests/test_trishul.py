@@ -99,7 +99,7 @@ def test_hunk_keeps_lines_that_start_with_plus_or_minus_runs():
         "+++count\n"
         "+after\n"
     )
-    added, counts = parse_unified(patch)
+    added, counts, _removed = parse_unified(patch)
     assert [(line.line, line.text) for line in added] == [(1, "++count"), (2, "after")]
     assert counts["app.py"] == [2, 1]
 
@@ -125,7 +125,7 @@ def test_rename_header_with_spaces_uses_the_new_path():
         "-value = 1\n"
         "+value = 2\n"
     )
-    added, counts = parse_unified(patch)
+    added, counts, _removed = parse_unified(patch)
     assert added[0].path == "new name.py"
     assert added[0].line == 1
     assert list(counts) == ["new name.py"]

@@ -23,11 +23,13 @@ _KNOWN_TOOLS = (
 _SKIPPED_BOTS = ("trishul", "dependabot", "renovate", "github-actions")
 _CLAIMS = (
     ("security", ("injection", "secret", "credential", "xss", "eval", "sql", "shell", "vulnerab", "hardcoded", "pickle")),
-    ("bug", ("bug", "exception", "crash", "incorrect", "swallow", "bare except", "leak", "error handling")),
-    ("test", ("test", "coverage", "untested")),
+    ("bug", ("bug", "exception", "crash", "incorrect", "wrong", "instead", "whereas", "rather than", "should", "does not", "doesn't", "without ", "defer", "swallow", "bare except", "leak", "error handling")),
+    ("test", ("coverage", "untested", "missing test", "no test", "without a test")),
     ("performance", ("performance", "slow", "n+1", "blocking", "inside a loop")),
     ("maintainability", ("maintainability", "readability", "complexity", "refactor")),
 )
+_CLEANUP = re.compile(r"remove this|delete the redundant|redundant (?:comment|test-heading|assertion|registration|narration)", re.IGNORECASE)
+_LINE_HINT = re.compile(r"\blines?\s+(\d+)", re.IGNORECASE)
 _SUGGESTION = re.compile(r"```suggestion\n(?P<body>.*?)```", re.DOTALL)
 
 
@@ -59,9 +61,8 @@ def consider_peers(
             continue
         body = str(comment.get("body") or "").strip()
         path = comment.get("path")
-        line = comment.get("line")
         file = path if isinstance(path, str) and path else None
-        number = line if isinstance(line, int) and line >= 1 else None
+        number = _resolve_line(file, comment.get("line"), body, comment.get("diff_hunk"), added)
         stance, reason, finding = _argue(tool, body, file, number, added, covered)
         arguments.append(PeerArgument(tool=tool, stance=stance, file=file, line=number, reason=reason, adopted=finding is not None))
         if finding is not None and len(adopted) < _MAX_ADOPTED:
@@ -80,6 +81,8 @@ def _argue(
 ) -> tuple[str, str, Finding | None]:
     if not file or line is None:
         return "disagree", f"{tool} did not cite an added line, so the comment stays out of the findings.", None
+    if _CLEANUP.search(body):
+        return "disagree", f"{tool}'s note on {file}:{line} only asks to delete a comment.", None
     source = added.get((file, line))
     if source is None:
         return "disagree", f"{tool} commented on {file}:{line}, which is not a line added in this diff.", None
@@ -109,6 +112,42 @@ def _argue(
         agent=PEER_AGENT,
     )
     return "agree", f"Adopted {tool}'s {claim} claim on {file}:{line} because it cites an added line.", finding
+
+
+def _resolve_line(file: str | None, line, body: str, hunk, added: dict[tuple[str, int], str]) -> int | None:
+    if file and isinstance(line, int) and line >= 1 and (file, line) in added:
+        return line
+    if file:
+        for match in _LINE_HINT.finditer(body):
+            number = int(match.group(1))
+            if (file, number) in added:
+                return number
+    recovered = _line_from_hunk(hunk) if isinstance(hunk, str) else None
+    if file and recovered is not None and (file, recovered) in added:
+        return recovered
+    return line if isinstance(line, int) and line >= 1 else None
+
+
+def _line_from_hunk(hunk: str) -> int | None:
+    match = re.search(r"@@ -\d+(?:,\d+)? \+(\d+)", hunk)
+    if not match:
+        return None
+    new_line = int(match.group(1))
+    last = None
+    for raw in hunk.splitlines():
+        if raw.startswith("@@"):
+            continue
+        prefix = raw[:1]
+        if prefix == "+":
+            last = new_line
+            new_line += 1
+        elif prefix == "-":
+            continue
+        elif prefix == "\\":
+            continue
+        else:
+            new_line += 1
+    return last
 
 
 def _category(body: str) -> str | None:

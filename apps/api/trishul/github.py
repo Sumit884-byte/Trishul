@@ -404,15 +404,22 @@ class GitHubClient:
         comments = []
         for item in _json_items(raw):
             user = item.get("user") if isinstance(item.get("user"), dict) else {}
-            line = item.get("line")
-            if not isinstance(line, int):
-                line = item.get("original_line")
+            line = next(
+                (
+                    item.get(key)
+                    for key in ("line", "original_line", "start_line", "original_start_line")
+                    if isinstance(item.get(key), int)
+                ),
+                None,
+            )
+            hunk = item.get("diff_hunk")
             comments.append(
                 {
                     "author": str(user.get("login") or ""),
                     "body": str(item.get("body") or ""),
                     "path": item.get("path") if isinstance(item.get("path"), str) else None,
-                    "line": line if isinstance(line, int) else None,
+                    "line": line,
+                    "diff_hunk": hunk if isinstance(hunk, str) else None,
                 }
             )
         return comments
