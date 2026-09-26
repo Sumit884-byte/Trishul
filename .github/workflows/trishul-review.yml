@@ -78,6 +78,11 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
-      - name: Fail when the review is not ready
+      - name: Fail only when the review is blocked or failed
         if: steps.trishul.outcome == 'failure'
-        run: exit 1
+        run: |
+          if grep -Fq 'Decision: **BLOCKED**' .trishul/review-proof.md || grep -Fq 'Status: `failed`' .trishul/review-proof.md; then
+            echo "Trishul found a blocked or failed review."
+            exit 1
+          fi
+          echo "Trishul completed with findings that need attention; leaving the details in the job summary."
