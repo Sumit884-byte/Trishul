@@ -23,6 +23,7 @@ class Finding(BaseModel):
     agent: str = ""
     suggestion: str | None = None
     nit: bool = False
+    code_context: str | None = None
 
 
 class RepositorySummary(BaseModel):
@@ -96,6 +97,8 @@ class VerificationResult(BaseModel):
     failed: list[str] = []
     skipped: list[str] = []
     duration: float = 0
+    before: "VerificationResult | None" = None
+    after: "VerificationResult | None" = None
 
 
 class FindingComparison(BaseModel):
@@ -165,6 +168,25 @@ class VerificationSummary(BaseModel):
     dropped: int
 
 
+class MergeReadiness(BaseModel):
+    score: int = Field(ge=0, le=100)
+    status: Literal["READY TO MERGE", "NEEDS ATTENTION", "BLOCKED"]
+    reasons: list[str] = []
+
+
+class ImpactEdge(BaseModel):
+    source: str
+    target: str
+    relation: str
+
+
+class ImpactSummary(BaseModel):
+    changed_files: list[str] = []
+    related_tests: list[str] = []
+    risk_areas: list[str] = []
+    edges: list[ImpactEdge] = []
+
+
 class AgentAssignment(BaseModel):
     agent: str
     selected: bool
@@ -188,3 +210,5 @@ class ReviewResponse(BaseModel):
     github: GitHubPublish | None = None
     walkthrough: Walkthrough | None = None
     orchestration: Orchestration | None = None
+    readiness: MergeReadiness | None = None
+    impact: ImpactSummary | None = None

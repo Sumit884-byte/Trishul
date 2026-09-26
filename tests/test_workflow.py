@@ -36,3 +36,14 @@ def test_session_persists_preview_and_requires_approval(tmp_path: Path):
     else:
         raise AssertionError("verification should require approval")
     assert workflow.approve(session.session_id).status == "approved"
+
+
+def test_verification_records_before_and_after_results(tmp_path: Path):
+    repo = _repo(tmp_path / "repo")
+    workflow = FixWorkflow(SessionStore(tmp_path / "sessions.db"))
+    session = workflow.create(repo, _finding())
+    workflow.approve(session.session_id)
+    result = workflow.verify(session.session_id)
+    assert result.verification is not None
+    assert result.verification.before is not None
+    assert result.verification.after is not None

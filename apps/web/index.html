@@ -79,6 +79,7 @@
     <div class="card" id="repo"><h2>Repository</h2><p>Run a review to inspect the repository.</p></div>
     <div class="card" id="activity"><h2>Agent activity</h2><p>No review has run yet.</p></div>
     <div class="card wide" id="summary"><h2>Review summary</h2><p>No review has run yet.</p></div>
+    <div class="card wide" id="impact"><h2>Change impact</h2><p>No review has run yet.</p></div>
     <div class="card wide" id="fixPreview" hidden><h2>Pre-PR fix preview</h2><pre class="diagram" id="fixPreviewText"></pre></div>
     <div class="card wide" id="findings"><h2>Findings</h2><p>No findings yet.</p></div>
   </section>
@@ -183,7 +184,15 @@ function render(review) {
     `${review.findings.length} findings`,
     review.status,
     review.change.source,
+    review.readiness ? review.readiness.status + " · " + review.readiness.score + "/100" : "",
   ])}</div>${errors}`;
+  if (review.readiness) {
+    $("summary").innerHTML += "<p><strong>" + esc(review.readiness.status) + "</strong></p><ul>" + review.readiness.reasons.map((reason) => "<li>" + esc(reason) + "</li>").join("") + "</ul>";
+  }
+  if (review.impact) {
+    const impact = review.impact;
+    $("impact").innerHTML = "<h2>Change impact</h2><p><strong>Risk areas:</strong> " + (impact.risk_areas.map(esc).join(", ") || "none detected") + "</p><p><strong>Related tests:</strong> " + (impact.related_tests.map(esc).join(", ") || "none found") + "</p><pre class="diagram">" + esc(impact.edges.map((edge) => edge.source + " -> " + edge.target + " (" + edge.relation + ")").join("\n") || "No source-to-test links detected.") + "</pre>";
+  }
 
   const walkthrough = review.walkthrough;
   if (walkthrough) {
@@ -203,6 +212,12 @@ function render(review) {
   const renderedFindings = [...actionable, ...nits];
   document.querySelectorAll(".finding").forEach((card, index) => {
     const finding = renderedFindings[index];
+    if (finding && finding.code_context) {
+      const context = document.createElement("pre");
+      context.className = "diagram";
+      context.textContent = finding.code_context;
+      card.appendChild(context);
+    }
     if (!finding || !finding.suggestion) return;
     const button = document.createElement("button");
     button.className = "button fix-button";

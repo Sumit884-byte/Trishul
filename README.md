@@ -46,6 +46,10 @@ Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pu
 
 Before opening a pull request, run the local review and create a fix session for a high-confidence finding. Approve verification explicitly; Trishul creates a persistent isolated workspace, detects available project checks, verifies the patch, re-runs review, and compares findings. Only an explicit apply action can modify the working tree.
 
+Verification now records both isolated states: checks run before the proposed fix and checks run after the fix is reapplied. PASS and NOT RUN are reported separately; Trishul does not invent regression evidence when a repository has no runnable checks.
+
+Every review also produces an evidence-based merge-readiness decision: READY TO MERGE, NEEDS ATTENTION, or BLOCKED. The score is calculated from verified finding severity, test gaps, dropped findings, and review execution errors; it is not an LLM-generated confidence number.
+
 ## Use it in IBM Bob
 
 Open this repository in IBM Bob so it loads the `.bob` directory. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. Bob's built-in `/review` is a separate command and does not use these rules.

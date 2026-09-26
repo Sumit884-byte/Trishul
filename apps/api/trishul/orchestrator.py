@@ -7,6 +7,9 @@ from .factory import build_agents
 from .github import GitHubClient, GitHubError, PullRequestSnapshot
 from .orchestration import build_orchestration, merge_findings, plan
 from .repository import RepositoryAnalyzer, public_repository
+from .readiness import calculate_readiness
+from .impact import build_impact_map
+from .context import attach_code_context
 from .reviewconfig import apply_ignores, load_review_config
 from .schemas import ChangeSummary, RepositorySummary, ReviewResponse
 from .verify import verify_findings
@@ -70,6 +73,7 @@ class ReviewOrchestrator:
                 findings.extend(item.model_copy(update={"agent": agent.name}) for item in result)
         verified, verification = verify_findings(findings, change)
         verified, merged = merge_findings(verified)
+        verified = attach_code_context(target, verified)
         reported = verified
         if config.profile == "chill":
             reported = [item for item in reported if item.severity == "high"]
@@ -104,6 +108,7 @@ class ReviewOrchestrator:
             status = "failed"
         else:
             status = "completed"
+        score, readiness_status, readiness_reasons = calculate_readiness(reported, verification, errors)
         return ReviewResponse(
             repository=public_repository(repository, settings.max_context_files),
             change=change,
@@ -115,6 +120,8 @@ class ReviewOrchestrator:
             github=github_publish,
             walkthrough=walkthrough,
             orchestration=orchestration,
+            readiness={"score": score, "status": readiness_status, "reasons": readiness_reasons},
+            impact=build_impact_map(repository, change),
         )
 
     def _failed(

@@ -10,15 +10,18 @@ from .schemas import CommandResult, VerificationResult
 
 
 class ProjectVerifier:
-    def __init__(self, root: Path, timeout: int = 60):
+    def __init__(self, root: Path, timeout: int = 60, focus_file: str | None = None):
         self.root = root
         self.timeout = timeout
+        self.focus_file = focus_file
 
     def detect(self) -> list[tuple[str, str, list[str]]]:
         commands: list[tuple[str, str, list[str]]] = []
         if (self.root / "pyproject.toml").exists() or (self.root / "pytest.ini").exists() or (self.root / "tests").exists():
             if importlib.util.find_spec("pytest"):
-                commands.append(("tests", "python -m pytest -q", ["python", "-m", "pytest", "-q"]))
+                test_target = self._focused_test()
+                command = ["python", "-m", "pytest", "-q", test_target] if test_target else ["python", "-m", "pytest", "-q"]
+                commands.append(("tests", " ".join(command), command))
             else:
                 commands.append(("tests", "pytest unavailable", []))
             if shutil.which("ruff") and (self.root / "pyproject.toml").exists():
@@ -34,6 +37,14 @@ class ProjectVerifier:
                 if script in scripts and shutil.which(manager):
                     commands.append((category, f"{manager} run {script}", [manager, "run", script]))
         return commands
+
+    def _focused_test(self) -> str | None:
+        if not self.focus_file:
+            return None
+        stem = Path(self.focus_file).stem
+        tests_dir = self.root / "tests"
+        candidates = sorted(tests_dir.glob(f"test_{stem}*.py")) if tests_dir.is_dir() else []
+        return candidates[0].relative_to(self.root).as_posix() if candidates else None
 
     def run(self) -> VerificationResult:
         started = time.monotonic()
