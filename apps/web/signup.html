@@ -207,11 +207,27 @@
       flex-direction: column;
       gap: 4px;
       transition: all 0.15s ease;
+      text-align: left;
+      color: inherit;
+      font: inherit;
+      width: 100%;
     }
 
-    .profile-option.active {
+    .profile-option:focus-visible {
+      outline: 1px solid #ffffff;
+      outline-offset: 2px;
+    }
+
+    .profile-option.active,
+    .profile-option[aria-checked="true"] {
       border-color: #ffffff;
       background-color: var(--card-bg);
+    }
+
+    .profile-option input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
     }
 
     .profile-name {
@@ -313,7 +329,7 @@
       <div class="form-group">
         <div class="form-label">
           <span>Master Password</span>
-          <span id="entropy-score">ENTROPY: 72 BITS</span>
+          <span id="strength-score">STRENGTH: —</span>
         </div>
         <input id="pass-input" placeholder="••••••••••••" required type="password" autocomplete="new-password" />
       </div>
@@ -323,19 +339,22 @@
           <span>Heuristic Profile</span>
           <span>STRICTNESS</span>
         </div>
-        <div class="profile-grid">
-          <div class="profile-option" onclick="selectProfile(this)">
+        <div class="profile-grid" role="radiogroup" aria-label="Heuristic profile">
+          <label class="profile-option">
+            <input type="radio" name="profile" value="Chill" />
             <div class="profile-name">Chill</div>
             <div class="profile-desc">Blockers only</div>
-          </div>
-          <div class="profile-option active" onclick="selectProfile(this)">
+          </label>
+          <label class="profile-option active" aria-checked="true">
+            <input type="radio" name="profile" value="Standard" checked />
             <div class="profile-name">Standard</div>
             <div class="profile-desc">Balanced review</div>
-          </div>
-          <div class="profile-option" onclick="selectProfile(this)">
+          </label>
+          <label class="profile-option">
+            <input type="radio" name="profile" value="Assertive" />
             <div class="profile-name">Assertive</div>
             <div class="profile-desc">Strict nits</div>
-          </div>
+          </label>
         </div>
       </div>
 
@@ -364,19 +383,48 @@
     const ACCOUNTS_KEY = 'trishul.accounts';
     const SESSION_KEY = 'trishul.session';
 
-    const passInput = document.getElementById('pass-input');
-    const entropyScore = document.getElementById('entropy-score');
-    if (passInput && entropyScore) {
-      passInput.addEventListener('input', (e) => {
-        const val = e.target.value;
-        const score = Math.min(99.9, (val.length * 4.2 + (/[A-Z]/.test(val) ? 12 : 0) + (/[0-9]/.test(val) ? 10 : 0) + (/[^A-Za-z0-9]/.test(val) ? 15 : 0))).toFixed(1);
-        entropyScore.textContent = `ENTROPY: ${score} BITS`;
+    const PBKDF2_ITERATIONS = 100000;
+    let selectedProfile = 'Standard';
+
+    function syncProfileSelection() {
+      document.querySelectorAll('.profile-option').forEach((opt) => {
+        const input = opt.querySelector('input[type="radio"]');
+        const active = Boolean(input?.checked);
+        opt.classList.toggle('active', active);
+        opt.setAttribute('aria-checked', active ? 'true' : 'false');
+        if (active && input) selectedProfile = input.value;
       });
     }
 
-    function selectProfile(el) {
-      document.querySelectorAll('.profile-option').forEach(opt => opt.classList.remove('active'));
-      el.classList.add('active');
+    document.querySelectorAll('input[name="profile"]').forEach((input) => {
+      input.addEventListener('change', syncProfileSelection);
+    });
+    syncProfileSelection();
+
+    function passwordStrengthLabel(val) {
+      if (!val) return 'STRENGTH: —';
+      let score = 0;
+      if (val.length >= 8) score += 1;
+      if (val.length >= 12) score += 1;
+      if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score += 1;
+      if (/[0-9]/.test(val)) score += 1;
+      if (/[^A-Za-z0-9]/.test(val)) score += 1;
+      // Penalize long runs of the same character or a single repeated word-like chunk.
+      if (/(.)\1{2,}/.test(val)) score = Math.max(0, score - 1);
+      const chunks = val.toLowerCase().match(/[a-z]{3,}/g) || [];
+      if (chunks.length >= 2 && chunks.every((c) => c === chunks[0])) score = Math.max(0, score - 2);
+      if (score <= 1) return 'STRENGTH: WEAK';
+      if (score <= 3) return 'STRENGTH: FAIR';
+      return 'STRENGTH: STRONG';
+    }
+
+    const passInput = document.getElementById('pass-input');
+    const strengthScore = document.getElementById('strength-score');
+    if (passInput && strengthScore) {
+      strengthScore.textContent = passwordStrengthLabel(passInput.value);
+      passInput.addEventListener('input', (e) => {
+        strengthScore.textContent = passwordStrengthLabel(e.target.value);
+      });
     }
 
     function showSignupError(message) {
@@ -394,10 +442,41 @@
       btn.style.pointerEvents = 'auto';
     }
 
+    function bytesToHex(bytes) {
+      return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function bytesToBase64(bytes) {
+      let binary = '';
+      bytes.forEach((b) => { binary += String.fromCharCode(b); });
+      return btoa(binary);
+    }
+
     async function hashPassword(password) {
-      const data = new TextEncoder().encode(password);
-      const digest = await crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      );
+      const derived = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: saltBytes,
+          iterations: PBKDF2_ITERATIONS,
+          hash: 'SHA-256',
+        },
+        keyMaterial,
+        256
+      );
+      return {
+        passwordHash: bytesToHex(new Uint8Array(derived)),
+        passwordSalt: bytesToBase64(saltBytes),
+        kdf: 'PBKDF2-SHA256',
+        iterations: PBKDF2_ITERATIONS,
+      };
     }
 
     function loadAccounts() {
@@ -419,7 +498,7 @@
       const name = (document.getElementById('name-input')?.value || '').trim();
       const email = (document.getElementById('email-input')?.value || '').trim().toLowerCase();
       const password = document.getElementById('pass-input')?.value || '';
-      const profile = document.querySelector('.profile-option.active .profile-name')?.textContent?.trim() || 'Standard';
+      const profile = document.querySelector('input[name="profile"]:checked')?.value || selectedProfile || 'Standard';
       const btn = document.getElementById('submitBtn');
 
       if (!name || !email || !password) {
@@ -445,21 +524,30 @@
           return;
         }
 
-        const passwordHash = await hashPassword(password);
+        const hashed = await hashPassword(password);
         accounts[email] = {
           name,
           email,
-          passwordHash,
+          passwordHash: hashed.passwordHash,
+          passwordSalt: hashed.passwordSalt,
+          kdf: hashed.kdf,
+          iterations: hashed.iterations,
           profile,
           createdAt: new Date().toISOString(),
         };
         localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-          email,
-          name,
-          profile,
-          authenticatedAt: new Date().toISOString(),
-        }));
+        try {
+          sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+            email,
+            name,
+            profile,
+            authenticatedAt: new Date().toISOString(),
+          }));
+        } catch {
+          showSignupError('Account created, but sign-in could not complete. Please sign in.');
+          resetSubmitButton();
+          return;
+        }
 
         if (btn) btn.textContent = '[ INSTANCE CREATED ]';
         window.location.href = 'index.html';

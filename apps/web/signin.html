@@ -175,7 +175,7 @@
       justify-content: space-between;
     }
 
-    input[type="text"], input[type="password"] {
+    input[type="text"], input[type="email"], input[type="password"] {
       background-color: #000000;
       color: var(--text);
       border: 1px solid var(--border);
@@ -187,7 +187,7 @@
       transition: border-color 0.15s ease;
     }
 
-    input[type="text"]:focus, input[type="password"]:focus {
+    input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus {
       border-color: var(--border-focus);
     }
 
@@ -260,15 +260,15 @@
     <form class="auth-header" onsubmit="event.preventDefault(); triggerAuth();" style="gap:16px;">
       <div class="form-group">
         <div class="form-label">
-          <span>Identity / Handle</span>
+          <span>Email</span>
           <span>REQUIRED</span>
         </div>
-        <input id="workIdentifier" placeholder="developer@corp.internal" required type="text" autocomplete="username" />
+        <input id="workIdentifier" placeholder="developer@corp.internal" required type="email" autocomplete="email" />
       </div>
 
       <div class="form-group">
         <div class="form-label">
-          <span>Bearer Token / Password</span>
+          <span>Password</span>
           <span>SECURE</span>
         </div>
         <input id="authToken" placeholder="••••••••••••" required type="password" autocomplete="current-password" />
@@ -320,10 +320,52 @@
       btn.style.pointerEvents = 'auto';
     }
 
-    async function hashPassword(password) {
-      const data = new TextEncoder().encode(password);
-      const digest = await crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    const PBKDF2_ITERATIONS = 100000;
+
+    function bytesToHex(bytes) {
+      return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function base64ToBytes(value) {
+      const binary = atob(value);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    async function derivePasswordHash(password, saltBytes) {
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      );
+      const derived = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: saltBytes,
+          iterations: PBKDF2_ITERATIONS,
+          hash: 'SHA-256',
+        },
+        keyMaterial,
+        256
+      );
+      return bytesToHex(new Uint8Array(derived));
+    }
+
+    async function verifyPassword(password, account) {
+      if (!account) return false;
+      if (account.passwordSalt && account.passwordHash) {
+        const candidate = await derivePasswordHash(password, base64ToBytes(account.passwordSalt));
+        return candidate === account.passwordHash;
+      }
+      // Legacy unsalted SHA-256 accounts created before PBKDF2 migration.
+      if (typeof account.passwordHash === 'string' && !account.passwordSalt) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
+        return bytesToHex(new Uint8Array(digest)) === account.passwordHash;
+      }
+      return false;
     }
 
     function loadAccounts() {
@@ -342,12 +384,12 @@
 
     async function triggerAuth() {
       showAuthError('');
-      const identity = (document.getElementById('workIdentifier')?.value || '').trim().toLowerCase();
+      const email = (document.getElementById('workIdentifier')?.value || '').trim().toLowerCase();
       const password = document.getElementById('authToken')?.value || '';
       const btn = document.getElementById('submitBtn');
 
-      if (!identity || !password) {
-        showAuthError('Identity and password are required.');
+      if (!email || !password) {
+        showAuthError('Email and password are required.');
         return;
       }
 
@@ -359,23 +401,23 @@
 
       try {
         const accounts = loadAccounts();
-        const account = accounts[identity];
+        const account = accounts[email];
         if (!account || !account.passwordHash) {
-          showAuthError('No account found for that identity. Create an account first.');
+          showAuthError('No account found for that email. Create an account first.');
           resetSubmitButton();
           return;
         }
 
-        const passwordHash = await hashPassword(password);
-        if (passwordHash !== account.passwordHash) {
+        const ok = await verifyPassword(password, account);
+        if (!ok) {
           showAuthError('Invalid credentials.');
           resetSubmitButton();
           return;
         }
 
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-          email: identity,
-          name: account.name || identity,
+          email,
+          name: account.name || email,
           profile: account.profile || 'Standard',
           authenticatedAt: new Date().toISOString(),
         }));
