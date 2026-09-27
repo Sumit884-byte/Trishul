@@ -99,6 +99,23 @@ Trishul: Review Branch Range
 
 Press `F5` while working from the extension folder to launch it. The commands run the same CLI and show results in a `Trishul` output channel. Set `trishul.pythonCommand` when the project uses a custom Python executable.
 
+### Deploy a public demo on Vercel
+
+The repository includes `vercel.json` and `api/index.py` for a Vercel deployment. Vercel builds the React app from `apps/web` and exposes the FastAPI application as a Python Function. The default deployment uses the deterministic `mock` provider, so it does not require an API key.
+
+Deploy from the repository root with the Vercel CLI:
+
+```powershell
+npm.cmd install --global vercel
+vercel login
+vercel
+vercel --prod
+```
+
+The deployed API health check is `/api/health`. GitHub pull-request reviews work when the deployment has the required public-repository access. Local filesystem review and persistent fix workspaces remain local-development features because Vercel Functions are ephemeral; use a persistent backend for those workflows in a production deployment.
+
+See `docs/hackathon-submission.md` for the submission checklist and `bob_sessions/README.md` for the required IBM Bob evidence structure.
+
 ## Environment
 
 Copy `.env.example` to `.env`. No API key is needed for the mock reviewer.
