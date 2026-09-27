@@ -1,6 +1,6 @@
 # Trishul
 
-Trishul is an AI-powered, repository-aware code review agent. It reviews a local git diff or a GitHub pull request, writes a walkthrough and pre-merge checklist, and shows findings in a small web UI. With a pull request selected, each agent also submits its own GitHub review, including committable suggestions where a one-line fix is safe.
+Trishul is an AI-powered, repository-aware code review agent. It reviews a local git diff or a GitHub pull request, writes a walkthrough and pre-merge checklist, and shows findings in a small web UI. A review stays in the terminal, the page, or chat. Trishul posts on the pull request only when you pass `--publish`.
 
 ## Architecture
 
@@ -34,17 +34,121 @@ python -m uvicorn apps.api.trishul.main:app --reload
 
 Open http://127.0.0.1:8000. The API docs are available at http://127.0.0.1:8000/docs.
 
+### React frontend
+
+The review workspace is a Vite-powered React app. Run the API and frontend in separate terminals:
+
+```powershell
+python -m uvicorn apps.api.trishul.main:app --reload
+cd apps/web
+npm.cmd install
+npm.cmd run dev
+```
+
+Open http://127.0.0.1:5173 during development. The Vite server proxies `/api` to FastAPI. For a single-server preview, run `npm.cmd run build` in `apps/web`; FastAPI serves `apps/web/dist` when that build exists.
+
+### CLI review
+
+Run a review directly from the repository you are already working in. No upload or website is required:
+
+```powershell
+python -m apps.api.trishul.cli review
+python -m apps.api.trishul.cli review --diff staged
+python -m apps.api.trishul.cli review --range main...HEAD
+python -m apps.api.trishul.cli review --pr https://github.com/owner/repo/pull/42
+```
+
+That command prints a summary: file counts, readiness, and how many findings are high, medium, and low. Pass `--detail` to print each finding. Pass `--publish` to post the agent reviews on the pull request. Without `--publish`, Trishul does not comment.
+
+Use `--json` for CI or scripts and `--proof` to write a shareable Markdown report:
+
+```powershell
+python -m apps.api.trishul.cli review --json
+python -m apps.api.trishul.cli review --proof .trishul/review-proof.md
+```
+
+The command exits with `0` when the review is ready to merge, `1` when attention is needed, and `2` when the review could not run. This makes it suitable for pre-commit, pre-push, and CI workflows.
+
+### GitHub Actions
+
+The repository includes `.github/workflows/trishul-review.yml`. Copy that workflow into the repository that receives pull requests. It runs there when a pull request targets that repository. The head branch can be in the same repository or in a fork. The job fetches `refs/pull/<number>/head`, which GitHub keeps on the target repository for both cases, and reviews that head against the base commit. It uses the deterministic mock provider by default, adds the review output to the Actions job summary, uploads a Markdown proof report, and fails the check when the review is not ready to merge. The workflow does not run for a pull request opened against a different repository.
+
+The workflow does not require an API key. For an OpenAI-backed workflow, replace `TRISHUL_LLM_PROVIDER: mock` with `openai` and configure `OPENAI_API_KEY` as a repository secret. Do not expose secrets to untrusted fork pull requests.
+
+### Pre-push review hook
+
+Enable the versioned hook once per clone:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+After that, normal `git push` runs Trishul against the commits being pushed and stops when the review needs attention. To intentionally bypass it for an emergency push, use `git push --no-verify`.
+
+The GitHub Actions workflow writes the summary to the job log and uploads the proof report. It does not comment on the pull request.
+
+### VS Code extension
+
+The development extension in `extensions/trishul-vscode` adds these Command Palette actions:
+
+```text
+Trishul: Review Working Tree
+Trishul: Review Staged Changes
+Trishul: Review Branch Range
+```
+
+Press `F5` while working from the extension folder to launch it. The commands run the same CLI and show results in a `Trishul` output channel. Set `trishul.pythonCommand` when the project uses a custom Python executable.
+
+### Deploy a public demo on Vercel
+
+The repository includes `vercel.json` and `api/index.py` for a Vercel deployment. Vercel builds the React app from `apps/web` and exposes the FastAPI application as a Python Function. The default deployment uses the deterministic `mock` provider, so it does not require an API key.
+
+Deploy from the repository root with the Vercel CLI:
+
+```powershell
+npm.cmd install --global vercel
+vercel login
+vercel
+vercel --prod
+```
+
+The deployed API health check is `/api/health`. GitHub pull-request reviews work when the deployment has the required public-repository access. Local filesystem review and persistent fix workspaces remain local-development features because Vercel Functions are ephemeral; use a persistent backend for those workflows in a production deployment.
+
+See `docs/hackathon-submission.md` for the submission checklist and `bob_sessions/README.md` for the required IBM Bob evidence structure.
+
 ## Environment
 
 Copy `.env.example` to `.env`. No API key is needed for the mock reviewer.
 
 `TRISHUL_ALLOWED_ROOT` confines `repository_path` to that directory. The response omits the raw patch and caps the file list at `TRISHUL_MAX_CONTEXT_FILES`. Set `TRISHUL_API_TOKEN` to require `Authorization: Bearer` on review and fix-session endpoints. The page can review the working tree, the index, or a commit range.
 
-Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pull request diff, posts a walkthrough, and each agent submits its own GitHub review. Comments on a single changed line can include a committable suggestion. A number uses `TRISHUL_GITHUB_REPO` or the `origin` remote. Publishing uses the GitHub CLI (`gh auth login`).
+Enter a pull request URL, `owner/repo#123`, or a number. Trishul reviews that pull request diff and keeps the result local. A number uses `TRISHUL_GITHUB_REPO` or the `origin` remote. Posting uses the GitHub CLI (`gh auth login`) and happens only with `--publish` or `publish: true` on the review API.
 
 `.trishul.yml` sets `profile` to `chill` (high severity only), `balanced` (low-severity notes stay in the walkthrough), or `assertive` (nits are inline comments). `ignore` adds path globs on top of the default lockfile and generated-file skips.
 
 Before opening a pull request, run the local review and create a fix session for a high-confidence finding. Approve verification explicitly; Trishul creates a persistent isolated workspace, detects available project checks, verifies the patch, re-runs review, and compares findings. Only an explicit apply action can modify the working tree.
+
+Verification now records both isolated states: checks run before the proposed fix and checks run after the fix is reapplied. PASS and NOT RUN are reported separately; Trishul does not invent regression evidence when a repository has no runnable checks.
+
+Every review also produces an evidence-based merge-readiness decision: READY TO MERGE, NEEDS ATTENTION, or BLOCKED. The score is calculated from verified finding severity, test gaps, dropped findings, and review execution errors; it is not an LLM-generated confidence number.
+
+## Use it in IBM Bob
+
+Open this repository in IBM Bob so it loads the `.bob` directory. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. Bob's built-in `/review` is a separate command and does not use these rules.
+
+The quality-coach mode can read the repo. It cannot edit files or run a shell. Paste the diff yourself, then send the command. Bob replies with a summary: what changed, the readiness, and finding counts. It lists each finding only after you ask for the detail. It does not comment on GitHub.
+
+For uncommitted work, paste the output of these commands and send `/coach`. Untracked files from the third command are reviewed as additions and are not staged.
+
+```bash
+git diff
+git diff --cached
+git ls-files --others --exclude-standard
+```
+
+For a branch, paste `git diff main...HEAD` and send `/coach main`. A branch name is compared with `HEAD` only, so uncommitted edits stay out of the review. If you pass a range that already contains `..` or `...`, that range is the whole review.
+
+Bob then lists bug, security, test, performance, and maintainability findings that cite an added line, explains each one, recommends a fix, and writes a short summary. It does not change the code. `.trishul.yml` still sets the profile.
 
 ## Tests
 
@@ -54,6 +158,6 @@ pytest
 
 ## Current status
 
-Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, GitHub pull request reviews from each agent, the review API, and the review page.
+Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, optional GitHub posting with `--publish`, the review API, the review page, and an IBM Bob quality coach at `/coach`.
 
 `tests/test_benchmark.py` checks the planted sample and a clean change that already has tests.

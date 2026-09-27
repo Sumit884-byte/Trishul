@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import os
+import re
 
 from dotenv import load_dotenv
 
@@ -53,7 +54,7 @@ def get_settings() -> Settings:
         item.strip()
         for item in os.environ.get(
             "TRISHUL_CORS_ORIGINS",
-            "http://127.0.0.1:8000,http://localhost:8000",
+            "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173",
         ).split(",")
         if item.strip()
     ]
@@ -69,6 +70,37 @@ def get_settings() -> Settings:
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         github_repo=os.environ.get("TRISHUL_GITHUB_REPO", "").strip() or None,
     )
+
+
+_GITHUB_PULL = re.compile(r"github\.com[:/](?P<owner>[^/\s]+)/(?P<repo>[^/\s#]+)/pull/(?P<number>\d+)", re.IGNORECASE)
+_GITHUB_REPO = re.compile(r"github\.com[:/](?P<owner>[^/\s]+)/(?P<repo>[^/\s#?]+?)(?:\.git)?/?$", re.IGNORECASE)
+_PULL_NUMBER = re.compile(r"(?:/pull/|#)(\d+)\s*$")
+
+
+def _pull_number(value: str) -> str | None:
+    if value.isdigit():
+        return value
+    match = _PULL_NUMBER.search(value)
+    return match.group(1) if match else None
+
+
+def route_review_source(repository_path: str | None, pull_request: str | None) -> tuple[str | None, str | None, str | None]:
+    path = (repository_path or "").strip()
+    pull = (pull_request or "").strip()
+    pasted_pull = _GITHUB_PULL.search(path)
+    if pasted_pull and not pull:
+        pull = f"{pasted_pull.group('owner')}/{pasted_pull.group('repo')}#{pasted_pull.group('number')}"
+        path = ""
+    elif pasted_pull:
+        path = f"https://github.com/{pasted_pull.group('owner')}/{pasted_pull.group('repo')}"
+    repo = _GITHUB_REPO.search(path) if path else None
+    if repo:
+        slug = f"{repo.group('owner')}/{repo.group('repo')}"
+        number = _pull_number(pull)
+        if number:
+            return None, f"{slug}#{number}", None
+        return None, None, slug
+    return path or None, pull or None, None
 
 
 def resolve_repository(requested: str | None, settings: Settings) -> Path:

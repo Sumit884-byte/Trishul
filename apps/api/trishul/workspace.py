@@ -36,3 +36,10 @@ class FixWorkspace:
         target.write_text("".join(lines), encoding="utf-8")
         result = subprocess.run(["git", "diff", "--no-color"], cwd=self.path, capture_output=True, text=True, check=True)
         return result.stdout
+
+    def reset_to_baseline(self) -> None:
+        subprocess.run(["git", "restore", "."], cwd=self.path, capture_output=True, text=True, check=True)
+
+    def diff(self) -> str:
+        result = subprocess.run(["git", "diff", "--no-color"], cwd=self.path, capture_output=True, text=True, check=True)
+        return result.stdout

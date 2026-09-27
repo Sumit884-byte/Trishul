@@ -1,5 +1,11 @@
 # Trishul review settings. profile: chill | balanced | assertive
+# large_change: 300
 profile: balanced
+block_merge_on:
+  - security
+critical_paths:
+  - apps/api/
+  - auth/
 ignore:
   - coverage/**
   - "*.snap"

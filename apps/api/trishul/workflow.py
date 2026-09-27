@@ -60,7 +60,27 @@ class FixWorkflow:
             raise ValueError("Approve the fix before verification")
         session.status = "verifying"
         self.store.save(session)
-        result = ProjectVerifier(Path(session.workspace_path)).run()
+        workspace = FixWorkspace.__new__(FixWorkspace)
+        workspace.path = Path(session.workspace_path)
+        before = ProjectVerifier(workspace.path, focus_file=session.finding.file).run()
+        workspace.reset_to_baseline()
+        try:
+            workspace.apply_line(session.finding.file, session.finding.line, session.finding.suggestion or "")
+        except (OSError, ValueError) as exc:
+            session.verification = VerificationResult(status="failed", failed=[str(exc)])
+            session.status = "verification_failed"
+            return self.store.save(session)
+        after = ProjectVerifier(workspace.path, focus_file=session.finding.file).run()
+        result = VerificationResult(
+            status="failed" if after.status == "failed" else "passed" if after.status == "passed" else "not_run",
+            commands_run=after.commands_run,
+            passed=after.passed,
+            failed=after.failed,
+            skipped=after.skipped,
+            duration=before.duration + after.duration,
+            before=before,
+            after=after,
+        )
         session.verification = result
         session.status = "verified" if result.status == "passed" else "verification_failed"
         return self.store.save(session)
