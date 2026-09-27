@@ -4,8 +4,7 @@
   "installCommand": "python -m pip install -r api/requirements.txt && npm --prefix apps/web ci",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api/index.py/:path*" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/api/:path*", "destination": "/api/index.py/:path*" }
   ],
   "functions": {
     "api/index.py": {
