@@ -2,10 +2,13 @@ from dataclasses import dataclass
 from pathlib import Path
 import base64
 import json
+import os
 import re
 import subprocess
 import tempfile
 from urllib.parse import quote
+
+import httpx
 
 from .config import Settings
 from .diff import added_lines, change_from_patch
@@ -457,7 +460,10 @@ def _run_gh(args: list[str], input: str | None = None) -> str:
     try:
         result = subprocess.run(["gh", *args], input=input, capture_output=True, text=True, timeout=45)
     except FileNotFoundError as exc:
-        raise GitHubError("GitHub CLI (gh) is not installed") from exc
+        # Vercel and other serverless runtimes do not ship with the gh binary.
+        # Public repository reads work without a token; a token is needed for
+        # private repositories and publishing reviews.
+        return _run_github_rest(args, input)
     except subprocess.TimeoutExpired as exc:
         raise GitHubError("GitHub CLI timed out") from exc
     except OSError as exc:
@@ -466,3 +472,59 @@ def _run_gh(args: list[str], input: str | None = None) -> str:
         detail = (result.stderr or result.stdout or "gh command failed").strip()
         raise GitHubError(detail)
     return result.stdout
+
+
+def _run_github_rest(args: list[str], input: str | None = None) -> str:
+    """Small gh-compatible REST fallback for serverless deployments."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip() or os.environ.get("GH_TOKEN", "").strip()
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    try:
+        if args and args[0] == "api":
+            method = "GET"
+            if "--method" in args:
+                method = args[args.index("--method") + 1].upper()
+            api_args = list(args[1:])
+            for option in ("--method", "--input"):
+                if option in api_args:
+                    index = api_args.index(option)
+                    del api_args[index:index + 2]
+            endpoint = next((item for item in api_args if not item.startswith("-")), "")
+            if not endpoint:
+                raise GitHubError("GitHub API endpoint is missing")
+            url = f"https://api.github.com/{endpoint.lstrip('/')}"
+            response = httpx.request(method, url, headers=headers, content=input, timeout=45)
+            if response.status_code >= 400:
+                detail = response.json().get("message", response.text) if response.text else "GitHub API request failed"
+                raise GitHubError(str(detail))
+            return response.text
+
+        if len(args) >= 2 and args[0:2] == ["pr", "view"]:
+            number = args[2]
+            repo = args[args.index("--repo") + 1]
+            response = httpx.get(f"https://api.github.com/repos/{repo}/pulls/{number}", headers=headers, timeout=45)
+            if response.status_code >= 400:
+                raise GitHubError(response.json().get("message", "GitHub pull request lookup failed"))
+            item = response.json()
+            return json.dumps({
+                "number": item.get("number"),
+                "url": item.get("html_url"),
+                "headRefOid": (item.get("head") or {}).get("sha"),
+                "headRefName": (item.get("head") or {}).get("ref"),
+                "title": item.get("title"),
+            })
+
+        if len(args) >= 2 and args[0:2] == ["pr", "diff"]:
+            number = args[2]
+            repo = args[args.index("--repo") + 1]
+            diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
+            response = httpx.get(f"https://api.github.com/repos/{repo}/pulls/{number}", headers=diff_headers, timeout=45)
+            if response.status_code >= 400:
+                raise GitHubError(response.json().get("message", "GitHub pull request diff failed"))
+            return response.text
+    except httpx.RequestError as exc:
+        raise GitHubError(f"GitHub API request failed: {exc}") from exc
+
+    raise GitHubError("GitHub CLI is unavailable and this command has no REST fallback")

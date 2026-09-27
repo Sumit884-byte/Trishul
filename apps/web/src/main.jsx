@@ -198,10 +198,17 @@ function App() {
   async function runReview(event) {
     event.preventDefault(); setBusy(true); setMessage(""); setSession(null); setPromptKey(null);
     const routed = routeSource(form);
+    const hosted = /(^|\.)vercel\.app$/i.test(window.location.hostname);
+    if (hosted && !routed.repository_path && !routed.pull_request) {
+      setMessage("Hosted reviews need a public GitHub repository URL or pull-request URL. A working tree exists only on your local machine.");
+      setBusy(false);
+      return;
+    }
     if (routed.repository_path !== form.repository_path || routed.pull_request !== form.pull_request) setForm(routed);
     try {
       const data = await api("/api/reviews", { method: "POST", body: JSON.stringify(routed) });
       setReview(data);
+      if (data.status === "failed" && data.errors?.length) setMessage(data.errors.join(" "));
       setBaseline(history.find((entry) => entry.repository === (data.repository?.name || "Repository") && entry.branch === (data.repository?.branch || "unknown"))?.review || null);
       const item = { id: `${Date.now()}`, createdAt: new Date().toISOString(), repository: data.repository?.name || "Repository", branch: data.repository?.branch || "unknown", score: data.readiness?.score ?? null, findings: data.findings?.length || 0, review: data };
       setHistory((previous) => { const next = [item, ...previous.filter((entry) => entry.repository !== item.repository || entry.branch !== item.branch)].slice(0, 6); localStorage.setItem("trishul.review-history", JSON.stringify(next)); return next; });
