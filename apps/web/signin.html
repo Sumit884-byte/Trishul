@@ -320,10 +320,16 @@
       btn.style.pointerEvents = 'auto';
     }
 
-    const PBKDF2_ITERATIONS = 100000;
+    const PBKDF2_ITERATIONS = 600000;
 
     function bytesToHex(bytes) {
       return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function bytesToBase64(bytes) {
+      let binary = '';
+      bytes.forEach((b) => { binary += String.fromCharCode(b); });
+      return btoa(binary);
     }
 
     function base64ToBytes(value) {
@@ -333,7 +339,7 @@
       return bytes;
     }
 
-    async function derivePasswordHash(password, saltBytes) {
+    async function derivePasswordHash(password, saltBytes, iterations) {
       const keyMaterial = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(password),
@@ -345,7 +351,7 @@
         {
           name: 'PBKDF2',
           salt: saltBytes,
-          iterations: PBKDF2_ITERATIONS,
+          iterations,
           hash: 'SHA-256',
         },
         keyMaterial,
@@ -354,10 +360,35 @@
       return bytesToHex(new Uint8Array(derived));
     }
 
+    async function hashPassword(password) {
+      const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+      const passwordHash = await derivePasswordHash(password, saltBytes, PBKDF2_ITERATIONS);
+      return {
+        passwordHash,
+        passwordSalt: bytesToBase64(saltBytes),
+        kdf: 'PBKDF2-SHA256',
+        iterations: PBKDF2_ITERATIONS,
+      };
+    }
+
+    function storedIterations(account) {
+      const n = Number(account?.iterations);
+      return Number.isFinite(n) && n > 0 ? n : 100000;
+    }
+
+    function needsPasswordUpgrade(account) {
+      if (!account?.passwordSalt) return true;
+      return storedIterations(account) < PBKDF2_ITERATIONS || account.kdf !== 'PBKDF2-SHA256';
+    }
+
     async function verifyPassword(password, account) {
       if (!account) return false;
       if (account.passwordSalt && account.passwordHash) {
-        const candidate = await derivePasswordHash(password, base64ToBytes(account.passwordSalt));
+        const candidate = await derivePasswordHash(
+          password,
+          base64ToBytes(account.passwordSalt),
+          storedIterations(account)
+        );
         return candidate === account.passwordHash;
       }
       // Legacy unsalted SHA-256 accounts created before PBKDF2 migration.
@@ -376,6 +407,19 @@
       } catch {
         return {};
       }
+    }
+
+    function persistAccountUpgrade(email, account, hashed) {
+      const accounts = loadAccounts();
+      accounts[email] = {
+        ...account,
+        passwordHash: hashed.passwordHash,
+        passwordSalt: hashed.passwordSalt,
+        kdf: hashed.kdf,
+        iterations: hashed.iterations,
+      };
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+      return accounts[email];
     }
 
     function triggerGitHubAuth() {
@@ -401,7 +445,7 @@
 
       try {
         const accounts = loadAccounts();
-        const account = accounts[email];
+        let account = accounts[email];
         if (!account || !account.passwordHash) {
           showAuthError('No account found for that email. Create an account first.');
           resetSubmitButton();
@@ -413,6 +457,11 @@
           showAuthError('Invalid credentials.');
           resetSubmitButton();
           return;
+        }
+
+        if (needsPasswordUpgrade(account)) {
+          const hashed = await hashPassword(password);
+          account = persistAccountUpgrade(email, account, hashed);
         }
 
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({
