@@ -286,7 +286,7 @@
     </div>
 
     <!-- OAUTH ACTION -->
-    <button class="btn btn-secondary" onclick="triggerSignup()" type="button">
+    <button class="btn btn-secondary" onclick="triggerGitHubSignup()" type="button">
       Sign Up with GitHub
     </button>
 
@@ -299,7 +299,7 @@
           <span>Full Name / Handle</span>
           <span>IDENTITY</span>
         </div>
-        <input placeholder="Alex Mercer" required type="text" />
+        <input id="name-input" placeholder="Alex Mercer" required type="text" autocomplete="name" />
       </div>
 
       <div class="form-group">
@@ -307,7 +307,7 @@
           <span>Work Email</span>
           <span>EMAIL</span>
         </div>
-        <input placeholder="alex@corp.io" required type="email" />
+        <input id="email-input" placeholder="alex@corp.io" required type="email" autocomplete="email" />
       </div>
 
       <div class="form-group">
@@ -315,7 +315,7 @@
           <span>Master Password</span>
           <span id="entropy-score">ENTROPY: 72 BITS</span>
         </div>
-        <input id="pass-input" placeholder="••••••••••••" required type="password" />
+        <input id="pass-input" placeholder="••••••••••••" required type="password" autocomplete="new-password" />
       </div>
 
       <div class="form-group">
@@ -339,6 +339,8 @@
         </div>
       </div>
 
+      <p id="signup-error" style="display:none;margin:0;font-family:var(--font-mono);font-size:11px;color:#ff6b6b;letter-spacing:0.04em;"></p>
+
       <button class="btn" id="submitBtn" style="margin-top:6px;" type="submit">
         [ CREATE INSTANCE & LAUNCH ]
       </button>
@@ -359,7 +361,9 @@
   </div>
 
   <script>
-    // Real-time password entropy visualizer
+    const ACCOUNTS_KEY = 'trishul.accounts';
+    const SESSION_KEY = 'trishul.session';
+
     const passInput = document.getElementById('pass-input');
     const entropyScore = document.getElementById('entropy-score');
     if (passInput && entropyScore) {
@@ -375,20 +379,94 @@
       el.classList.add('active');
     }
 
-    function triggerSignup() {
+    function showSignupError(message) {
+      const el = document.getElementById('signup-error');
+      if (!el) return;
+      el.textContent = message;
+      el.style.display = message ? 'block' : 'none';
+    }
+
+    function resetSubmitButton() {
       const btn = document.getElementById('submitBtn');
+      if (!btn) return;
+      btn.textContent = '[ CREATE INSTANCE & LAUNCH ]';
+      btn.style.opacity = '1';
+      btn.style.pointerEvents = 'auto';
+    }
+
+    async function hashPassword(password) {
+      const data = new TextEncoder().encode(password);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function loadAccounts() {
+      try {
+        const raw = localStorage.getItem(ACCOUNTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function triggerGitHubSignup() {
+      showSignupError('GitHub OAuth is not configured. Use email signup instead.');
+    }
+
+    async function triggerSignup() {
+      showSignupError('');
+      const name = (document.getElementById('name-input')?.value || '').trim();
+      const email = (document.getElementById('email-input')?.value || '').trim().toLowerCase();
+      const password = document.getElementById('pass-input')?.value || '';
+      const profile = document.querySelector('.profile-option.active .profile-name')?.textContent?.trim() || 'Standard';
+      const btn = document.getElementById('submitBtn');
+
+      if (!name || !email || !password) {
+        showSignupError('Name, email, and password are required.');
+        return;
+      }
+      if (password.length < 8) {
+        showSignupError('Password must be at least 8 characters.');
+        return;
+      }
+
       if (btn) {
         btn.textContent = '[ INITIALIZING INSTANCE... ]';
         btn.style.opacity = '0.7';
         btn.style.pointerEvents = 'none';
       }
 
-      setTimeout(() => {
+      try {
+        const accounts = loadAccounts();
+        if (accounts[email]) {
+          showSignupError('An account with that email already exists. Sign in instead.');
+          resetSubmitButton();
+          return;
+        }
+
+        const passwordHash = await hashPassword(password);
+        accounts[email] = {
+          name,
+          email,
+          passwordHash,
+          profile,
+          createdAt: new Date().toISOString(),
+        };
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          email,
+          name,
+          profile,
+          authenticatedAt: new Date().toISOString(),
+        }));
+
         if (btn) btn.textContent = '[ INSTANCE CREATED ]';
-        setTimeout(() => {
-          window.location.href = 'index.html?authed=true&new=true';
-        }, 500);
-      }, 800);
+        window.location.href = 'index.html';
+      } catch (err) {
+        showSignupError('Could not create account. Try again.');
+        resetSubmitButton();
+      }
     }
   </script>
 

@@ -250,7 +250,7 @@
     </div>
 
     <!-- OAUTH ACTION -->
-    <button class="btn btn-secondary" onclick="triggerAuth()" type="button">
+    <button class="btn btn-secondary" onclick="triggerGitHubAuth()" type="button">
       Continue with GitHub
     </button>
 
@@ -263,7 +263,7 @@
           <span>Identity / Handle</span>
           <span>REQUIRED</span>
         </div>
-        <input id="workIdentifier" placeholder="developer@corp.internal" required type="text" />
+        <input id="workIdentifier" placeholder="developer@corp.internal" required type="text" autocomplete="username" />
       </div>
 
       <div class="form-group">
@@ -271,8 +271,10 @@
           <span>Bearer Token / Password</span>
           <span>SECURE</span>
         </div>
-        <input id="authToken" placeholder="••••••••••••" required type="password" />
+        <input id="authToken" placeholder="••••••••••••" required type="password" autocomplete="current-password" />
       </div>
+
+      <p id="auth-error" style="display:none;margin:0;font-family:var(--font-mono);font-size:11px;color:#ff6b6b;letter-spacing:0.04em;"></p>
 
       <button class="btn" id="submitBtn" type="submit">
         [ AUTHENTICATE & LAUNCH ]
@@ -294,27 +296,96 @@
   </div>
 
   <script>
-    // Live Telemetry Simulation
+    const ACCOUNTS_KEY = 'trishul.accounts';
+    const SESSION_KEY = 'trishul.session';
+
     setInterval(() => {
       const ms = Math.floor(10 + Math.random() * 8);
       const ping = document.getElementById('node-ping');
       if (ping) ping.textContent = `ONLINE [${ms}ms]`;
     }, 3000);
 
-    function triggerAuth() {
+    function showAuthError(message) {
+      const el = document.getElementById('auth-error');
+      if (!el) return;
+      el.textContent = message;
+      el.style.display = message ? 'block' : 'none';
+    }
+
+    function resetSubmitButton() {
       const btn = document.getElementById('submitBtn');
+      if (!btn) return;
+      btn.textContent = '[ AUTHENTICATE & LAUNCH ]';
+      btn.style.opacity = '1';
+      btn.style.pointerEvents = 'auto';
+    }
+
+    async function hashPassword(password) {
+      const data = new TextEncoder().encode(password);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function loadAccounts() {
+      try {
+        const raw = localStorage.getItem(ACCOUNTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function triggerGitHubAuth() {
+      showAuthError('GitHub OAuth is not configured. Use email credentials or create an account.');
+    }
+
+    async function triggerAuth() {
+      showAuthError('');
+      const identity = (document.getElementById('workIdentifier')?.value || '').trim().toLowerCase();
+      const password = document.getElementById('authToken')?.value || '';
+      const btn = document.getElementById('submitBtn');
+
+      if (!identity || !password) {
+        showAuthError('Identity and password are required.');
+        return;
+      }
+
       if (btn) {
         btn.textContent = '[ VERIFYING HANDSHAKE... ]';
         btn.style.opacity = '0.7';
         btn.style.pointerEvents = 'none';
       }
 
-      setTimeout(() => {
+      try {
+        const accounts = loadAccounts();
+        const account = accounts[identity];
+        if (!account || !account.passwordHash) {
+          showAuthError('No account found for that identity. Create an account first.');
+          resetSubmitButton();
+          return;
+        }
+
+        const passwordHash = await hashPassword(password);
+        if (passwordHash !== account.passwordHash) {
+          showAuthError('Invalid credentials.');
+          resetSubmitButton();
+          return;
+        }
+
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          email: identity,
+          name: account.name || identity,
+          profile: account.profile || 'Standard',
+          authenticatedAt: new Date().toISOString(),
+        }));
+
         if (btn) btn.textContent = '[ ACCESS GRANTED ]';
-        setTimeout(() => {
-          window.location.href = 'index.html?authed=true';
-        }, 500);
-      }, 800);
+        window.location.href = 'index.html';
+      } catch (err) {
+        showAuthError('Authentication failed. Try again.');
+        resetSubmitButton();
+      }
     }
   </script>
 
