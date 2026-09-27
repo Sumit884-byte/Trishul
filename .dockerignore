@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.trishul
+.env
+node_modules
+apps/web/node_modules
+apps/web/dist
+.vite
+bob_sessions/*.mp4
+bob_sessions/*.mov
