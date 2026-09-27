@@ -1,6 +1,13 @@
 """Vercel entry point for the FastAPI application."""
 
+from pathlib import Path
+
 from apps.api.trishul.main import app
+from starlette.staticfiles import StaticFiles
+
+
+WEB_DIST = Path(__file__).resolve().parents[1] / "apps" / "web" / "dist"
+static_app = StaticFiles(directory=str(WEB_DIST), html=True)
 
 
 class VercelPathMiddleware:
@@ -18,7 +25,10 @@ class VercelPathMiddleware:
             scope = dict(scope)
             scope["path"] = "/api/" + scope["path"][len("/api/index.py/"):]
             scope["raw_path"] = scope["path"].encode("utf-8")
-        await self.application(scope, receive, send)
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            await self.application(scope, receive, send)
+        else:
+            await static_app(scope, receive, send)
 
 
 app = VercelPathMiddleware(app)
