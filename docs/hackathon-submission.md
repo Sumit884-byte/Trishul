@@ -52,6 +52,18 @@ until the project checks confirm them.
 
 Update this statement so it exactly matches the tasks your teammate completed.
 
+## Evidence-backed Bob usage snapshot
+
+The repository includes three screenshot-backed Bob sessions in
+`bob_sessions/usage.json` and `bob_sessions/usage-report.md`. The supplied
+screenshots show **1.483 displayed Bobcoins** across three sessions and three
+repositories. They visibly identify two accounts: `Sumit884-byte` and
+`sushh-05`. The evidence shows a successful `arka` PR review, repository-URL
+routing investigation for `techfocus`, and a blocked `barrier2action` review
+with 104 findings. It does not show Bob fixing findings, so the recorded
+resolved count is **0**. Complete `bob_sessions/TEAM_MEMBER_MAPPING.md` with
+the third teammate's real identity, screenshot, and usage before submission.
+
 ## Technology and category tags
 
 - Python, FastAPI, Pydantic

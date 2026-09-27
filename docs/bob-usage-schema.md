@@ -28,3 +28,7 @@ Repository architecture analysis,sush,Trishul,4.5,yes,2,"security; test","Agent 
 ```
 
 Required for credit accounting: `bobcoins` (or `coins`/`credits`). The other fields power the impact breakdown. Multiple repositories and team members can be included in one file.
+
+Optional audit fields such as `evidence` and `outcome_note` should point to
+real Bob screenshots or notes. Do not claim that Bob fixed or resolved a
+finding unless the evidence shows a verified change.
