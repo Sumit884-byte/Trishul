@@ -137,6 +137,8 @@ function CompatibilityPanel({ review }) {
   if (removed.length) checks.push({ label: "Removed surface", detail: `${removed.length} deleted or renamed file${removed.length === 1 ? "" : "s"} may affect imports or consumers.`, tone: "high" });
   if (!checks.length) checks.push({ label: "No compatibility surface detected", detail: "No dependency, API, data, or removed-file signals were found in this change.", tone: "good" });
   return <section className="compat-panel"><div className="section-title"><div><p className="kicker">Compatibility lens</p><h3>What could break downstream?</h3></div><span className="muted">contract-aware checks</span></div><div className="compat-list">{checks.map((check) => <div className="compat-item" key={check.label}><span className={`compat-icon ${check.tone}`}>{check.tone === "good" ? "✓" : "!"}</span><div><strong>{check.label}</strong><p>{check.detail}</p></div></div>)}</div></section>;
+}
+
 function downloadProof(review, session) {
   const readiness = review.readiness;
   const findings = review.findings || [];
@@ -303,7 +305,6 @@ function fixPrompt(review, finding) {
 
 function FindingCard({ finding, remote, feedback, open, onToggle, onPrepare, onFeedback, prompt, copied, onCopy }) {
   return <article className={`finding-card ${open ? "open" : ""}`}><button className="finding-summary" onClick={onToggle}><span className={`severity ${toneFor(finding.severity)}`} /><div className="finding-title"><div className="finding-meta"><Badge tone={toneFor(finding.severity)}>{finding.severity}</Badge><span>{finding.category}</span>{feedback && <Badge tone="low">{feedback.status.replaceAll("_", " ")}</Badge>}<span className="file-ref">{finding.file}:{finding.line}</span></div><h4>{finding.title}</h4><p>{finding.description}</p></div><span className="chevron">{open ? "−" : "+"}</span></button>{open && <div className="finding-detail"><div className="detail-grid"><div><span className="detail-label">Evidence</span><p>{finding.evidence}</p></div><div><span className="detail-label">Confidence</span><p>{Math.round(finding.confidence * 100)}% · {finding.agent || "Trishul checker"}</p></div></div>{finding.code_context && <pre className="code-context"><code>{finding.code_context}</code></pre>}<div className="finding-actions">{(remote || finding.suggestion) && <button className="secondary-button" onClick={onPrepare}>Prepare verified fix <span>→</span></button>}{finding.suggested_fix && <span className="suggestion">Suggested: {finding.suggested_fix}</span>}</div>{prompt && <div className="fix-prompt"><div className="fix-prompt-head"><span className="detail-label">Fix prompt</span><button className="text-button" type="button" onClick={() => onCopy(prompt)}>{copied ? "Copied" : "Copy"}</button></div><p className="fix-prompt-note">This repository is on GitHub, so the fix stays as a prompt you can hand to an editor.</p><pre><code>{prompt}</code></pre></div>}<div className="feedback-row"><span>Was this useful?</span>{["valid", "false_positive", "accepted_risk", "duplicate", "fixed_externally"].map((status) => <button className={feedback?.status === status ? "feedback active" : "feedback"} key={status} onClick={() => onFeedback(status)}>{status.replaceAll("_", " ")}</button>)}</div></div>}</article>;
-}
 }
 
 function FixPanel({ session, busy, onAction }) {
