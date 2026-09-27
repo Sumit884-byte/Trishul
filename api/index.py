@@ -10,7 +10,11 @@ class VercelPathMiddleware:
         self.application = application
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"].startswith("/api/index.py/"):
+        if scope["type"] == "http" and scope["path"] == "/api/index.py":
+            scope = dict(scope)
+            scope["path"] = "/"
+            scope["raw_path"] = b"/"
+        elif scope["type"] == "http" and scope["path"].startswith("/api/index.py/"):
             scope = dict(scope)
             scope["path"] = "/api/" + scope["path"][len("/api/index.py/"):]
             scope["raw_path"] = scope["path"].encode("utf-8")
