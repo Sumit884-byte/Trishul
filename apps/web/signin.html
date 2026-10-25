@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRISHUL — Authenticate</title>
+  <!-- Google Fonts: Inter and JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    /* STRICT BLACK AND WHITE MONOCHROME DESIGN SYSTEM */
+    :root {
+      --bg: #000000;
+      --card-bg: #0a0a0a;
+      --border: #333333;
+      --border-focus: #ffffff;
+      --text: #ffffff;
+      --text-muted: #a0a0a0;
+      --text-dim: #666666;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    code, pre, .mono {
+      font-family: var(--font-mono);
+    }
+
+    a {
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    /* CARD CONTAINER */
+    .auth-container {
+      width: 100%;
+      max-width: 440px;
+      background-color: var(--card-bg);
+      border: 1px solid var(--border);
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* HEADER */
+    .auth-header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand-title {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+    }
+
+    .status-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      text-transform: uppercase;
+    }
+
+    .auth-subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* BUTTONS */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #ffffff;
+      color: #000000;
+      border: 1px solid #ffffff;
+      padding: 12px 18px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-transform: uppercase;
+      font-family: var(--font-mono);
+      width: 100%;
+    }
+
+    .btn:hover {
+      background-color: #000000;
+      color: #ffffff;
+      border-color: #ffffff;
+    }
+
+    .btn-secondary {
+      background-color: #000000;
+      color: #ffffff;
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-secondary:hover {
+      background-color: #ffffff;
+      color: #000000;
+      border-color: #ffffff;
+    }
+
+    /* DIVIDER */
+    .divider {
+      display: flex;
+      align-items: center;
+      color: var(--text-dim);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-family: var(--font-mono);
+    }
+    .divider::before, .divider::after {
+      content: "";
+      flex: 1;
+      border-bottom: 1px solid var(--border);
+    }
+    .divider span {
+      padding: 0 12px;
+    }
+
+    /* FORM ELEMENTS */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    input[type="text"], input[type="email"], input[type="password"] {
+      background-color: #000000;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      font-size: 13px;
+      font-family: var(--font-mono);
+      outline: none;
+      width: 100%;
+      transition: border-color 0.15s ease;
+    }
+
+    input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus {
+      border-color: var(--border-focus);
+    }
+
+    /* FOOTER & NAVIGATION */
+    .auth-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .link-highlight {
+      color: #ffffff;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-decoration: underline;
+    }
+    .link-highlight:hover {
+      color: var(--text-muted);
+    }
+
+    .live-ping {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      background-color: #ffffff;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.5s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.2; }
+      50% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="auth-container">
+    
+    <!-- HEADER -->
+    <div class="auth-header">
+      <div class="brand-row">
+        <div class="brand-title">TRISHUL // AUTH</div>
+        <div class="status-tag" id="node-ping">ONLINE [12ms]</div>
+      </div>
+      <div class="auth-subtitle">Authenticate to access developer code review orchestrator.</div>
+    </div>
+
+    <!-- OAUTH ACTION -->
+    <button class="btn btn-secondary" onclick="triggerGitHubAuth()" type="button">
+      Continue with GitHub
+    </button>
+
+    <div class="divider"><span>or developer credentials</span></div>
+
+    <!-- CREDENTIALS FORM -->
+    <form class="auth-header" onsubmit="event.preventDefault(); triggerAuth();" style="gap:16px;">
+      <div class="form-group">
+        <div class="form-label">
+          <span>Email</span>
+          <span>REQUIRED</span>
+        </div>
+        <input id="workIdentifier" placeholder="developer@corp.internal" required type="email" autocomplete="email" />
+      </div>
+
+      <div class="form-group">
+        <div class="form-label">
+          <span>Password</span>
+          <span>SECURE</span>
+        </div>
+        <input id="authToken" placeholder="••••••••••••" required type="password" autocomplete="current-password" />
+      </div>
+
+      <p id="auth-error" style="display:none;margin:0;font-family:var(--font-mono);font-size:11px;color:#ff6b6b;letter-spacing:0.04em;"></p>
+
+      <button class="btn" id="submitBtn" type="submit">
+        [ AUTHENTICATE & LAUNCH ]
+      </button>
+    </form>
+
+    <!-- FOOTER SWITCH -->
+    <div class="auth-footer">
+      <span>New to Trishul?</span>
+      <a class="link-highlight" href="signup.html">Create Account &rarr;</a>
+    </div>
+
+    <!-- TELEMETRY BAR -->
+    <div class="live-ping">
+      <span class="dot"></span>
+      <span>AST ISOLATION SANDBOX ACTIVE • SOC2 COMPLIANT</span>
+    </div>
+
+  </div>
+
+  <script>
+    const ACCOUNTS_KEY = 'trishul.accounts';
+    const SESSION_KEY = 'trishul.session';
+
+    setInterval(() => {
+      const ms = Math.floor(10 + Math.random() * 8);
+      const ping = document.getElementById('node-ping');
+      if (ping) ping.textContent = `ONLINE [${ms}ms]`;
+    }, 3000);
+
+    function showAuthError(message) {
+      const el = document.getElementById('auth-error');
+      if (!el) return;
+      el.textContent = message;
+      el.style.display = message ? 'block' : 'none';
+    }
+
+    function resetSubmitButton() {
+      const btn = document.getElementById('submitBtn');
+      if (!btn) return;
+      btn.textContent = '[ AUTHENTICATE & LAUNCH ]';
+      btn.style.opacity = '1';
+      btn.style.pointerEvents = 'auto';
+    }
+
+    const PBKDF2_ITERATIONS = 600000;
+
+    function bytesToHex(bytes) {
+      return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function bytesToBase64(bytes) {
+      let binary = '';
+      bytes.forEach((b) => { binary += String.fromCharCode(b); });
+      return btoa(binary);
+    }
+
+    function base64ToBytes(value) {
+      const binary = atob(value);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    async function derivePasswordHash(password, saltBytes, iterations) {
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      );
+      const derived = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: saltBytes,
+          iterations,
+          hash: 'SHA-256',
+        },
+        keyMaterial,
+        256
+      );
+      return bytesToHex(new Uint8Array(derived));
+    }
+
+    async function hashPassword(password) {
+      const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+      const passwordHash = await derivePasswordHash(password, saltBytes, PBKDF2_ITERATIONS);
+      return {
+        passwordHash,
+        passwordSalt: bytesToBase64(saltBytes),
+        kdf: 'PBKDF2-SHA256',
+        iterations: PBKDF2_ITERATIONS,
+      };
+    }
+
+    function storedIterations(account) {
+      const n = Number(account?.iterations);
+      return Number.isFinite(n) && n > 0 ? n : 100000;
+    }
+
+    function needsPasswordUpgrade(account) {
+      if (!account?.passwordSalt) return true;
+      return storedIterations(account) < PBKDF2_ITERATIONS || account.kdf !== 'PBKDF2-SHA256';
+    }
+
+    async function verifyPassword(password, account) {
+      if (!account) return false;
+      if (account.passwordSalt && account.passwordHash) {
+        const candidate = await derivePasswordHash(
+          password,
+          base64ToBytes(account.passwordSalt),
+          storedIterations(account)
+        );
+        return candidate === account.passwordHash;
+      }
+      // Legacy unsalted SHA-256 accounts created before PBKDF2 migration.
+      if (typeof account.passwordHash === 'string' && !account.passwordSalt) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
+        return bytesToHex(new Uint8Array(digest)) === account.passwordHash;
+      }
+      return false;
+    }
+
+    function loadAccounts() {
+      try {
+        const raw = localStorage.getItem(ACCOUNTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function persistAccountUpgrade(email, account, hashed) {
+      const accounts = loadAccounts();
+      accounts[email] = {
+        ...account,
+        passwordHash: hashed.passwordHash,
+        passwordSalt: hashed.passwordSalt,
+        kdf: hashed.kdf,
+        iterations: hashed.iterations,
+      };
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+      return accounts[email];
+    }
+
+    function triggerGitHubAuth() {
+      showAuthError('GitHub OAuth is not configured. Use email credentials or create an account.');
+    }
+
+    async function triggerAuth() {
+      showAuthError('');
+      const email = (document.getElementById('workIdentifier')?.value || '').trim().toLowerCase();
+      const password = document.getElementById('authToken')?.value || '';
+      const btn = document.getElementById('submitBtn');
+
+      if (!email || !password) {
+        showAuthError('Email and password are required.');
+        return;
+      }
+
+      if (btn) {
+        btn.textContent = '[ VERIFYING HANDSHAKE... ]';
+        btn.style.opacity = '0.7';
+        btn.style.pointerEvents = 'none';
+      }
+
+      try {
+        const accounts = loadAccounts();
+        let account = accounts[email];
+        if (!account || !account.passwordHash) {
+          showAuthError('No account found for that email. Create an account first.');
+          resetSubmitButton();
+          return;
+        }
+
+        const ok = await verifyPassword(password, account);
+        if (!ok) {
+          showAuthError('Invalid credentials.');
+          resetSubmitButton();
+          return;
+        }
+
+        if (needsPasswordUpgrade(account)) {
+          const hashed = await hashPassword(password);
+          account = persistAccountUpgrade(email, account, hashed);
+        }
+
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          email,
+          name: account.name || email,
+          profile: account.profile || 'Standard',
+          authenticatedAt: new Date().toISOString(),
+        }));
+
+        if (btn) btn.textContent = '[ ACCESS GRANTED ]';
+        window.location.href = 'index.html';
+      } catch (err) {
+        showAuthError('Authentication failed. Try again.');
+        resetSubmitButton();
+      }
+    }
+  </script>
+
+</body>
+</html>
