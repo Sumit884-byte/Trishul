@@ -10,5 +10,5 @@ node_modules
 apps/web/node_modules
 apps/web/dist
 .vite
-bob_sessions/*.mp4
-bob_sessions/*.mov
+agent_sessions/*.mp4
+agent_sessions/*.mov

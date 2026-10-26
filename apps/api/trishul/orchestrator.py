@@ -6,6 +6,7 @@ from .agents import DOC_SUFFIXES, MaintainabilityAgent, ReviewAgent
 from .ci import gather_ci
 from .config import ConfigError, get_settings, resolve_repository, route_review_source
 from .diff import DiffError, DiffParser
+from .evidence import EvidenceService
 from .factory import build_agents
 from .github import GitHubClient, GitHubError, PullRequestSnapshot
 from .lens import read_lens
@@ -28,11 +29,13 @@ class ReviewOrchestrator:
         analyzer: RepositoryAnalyzer | None = None,
         parser: DiffParser | None = None,
         github: GitHubClient | None = None,
+        evidence: EvidenceService | None = None,
     ):
         self.agents = agents
         self.analyzer = analyzer or RepositoryAnalyzer()
         self.parser = parser or DiffParser()
         self.github = github or GitHubClient()
+        self.evidence = evidence
 
     async def review(
         self,
@@ -134,7 +137,7 @@ class ReviewOrchestrator:
         try:
             lens = read_lens(target, change, snapshot, self.github, brief)
         except Exception as exc:
-            errors.append(f"IBM Bob: {exc}")
+            errors.append(f"Review lens: {exc}")
             lens = None
         orchestration = build_orchestration(assignments, reported, merged)
         if change.truncated:
@@ -160,6 +163,13 @@ class ReviewOrchestrator:
                 errors.append(str(exc))
         status = _review_status(errors, bool(reported), bool(successful))
         score, readiness_status, readiness_reasons = calculate_readiness(reported, verification, errors, config.block_merge_on)
+        # Evidence explains a finding; it never changes the status or the score.
+        evidence = self.evidence or EvidenceService.from_env()
+        if evidence is not None and reported:
+            reported, evidence_errors = await asyncio.to_thread(evidence.attach, reported)
+            errors.extend(evidence_errors)
+            # Record after querying so a review never cites its own findings.
+            errors.extend(await asyncio.to_thread(evidence.record, repository.name, change.source, reported))
         return ReviewResponse(
             repository=public_repository(repository, settings.max_context_files),
             change=change,

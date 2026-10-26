@@ -114,7 +114,7 @@ vercel --prod
 
 The deployed API health check is `/api/health`. GitHub pull-request reviews work when the deployment has the required public-repository access. Local filesystem review and persistent fix workspaces remain local-development features because Vercel Functions are ephemeral; use a persistent backend for those workflows in a production deployment.
 
-See `docs/hackathon-submission.md` for the submission checklist and `bob_sessions/README.md` for the required IBM Bob evidence structure.
+See `docs/hackathon-submission.md` for the submission checklist and `agent_sessions/README.md` for the coding-assistant evidence structure.
 
 ## Environment
 
@@ -132,11 +132,40 @@ Verification now records both isolated states: checks run before the proposed fi
 
 Every review also produces an evidence-based merge-readiness decision: READY TO MERGE, NEEDS ATTENTION, or BLOCKED. The score is calculated from verified finding severity, test gaps, dropped findings, and review execution errors; it is not an LLM-generated confidence number.
 
-## Use it in IBM Bob
+## Zetaris evidence
 
-Open this repository in IBM Bob so it loads the `.bob` directory. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. Bob's built-in `/review` is a separate command and does not use these rules.
+Each finding can carry the rows that explain it. Trishul writes every reported finding to a Postgres table, and Zetaris joins that history with the MITRE CWE catalog. On the review screen, an expanded finding shows the SQL Trishul sent to Zetaris and the rows Zetaris returned: earlier reviews that hit the same weakness, with the CWE name and exploit likelihood.
 
-The quality-coach mode can read the repo. It cannot edit files or run a shell. Paste the diff yourself, then send the command. Bob replies with a summary: what changed, the readiness, and finding counts. It lists each finding only after you ask for the detail. It does not comment on GitHub.
+| Piece | Where |
+|---|---|
+| Source 1: past review findings | `infra/zetaris/history/01_review_findings.sql`, Postgres JDBC datasource `TRISHUL_HISTORY` |
+| Source 2: MITRE CWE catalog | `infra/zetaris/setup/02_cwe.sql`, Lightning REST table over `cwe-api.mitre.org` |
+| Saved join | `infra/zetaris/setup/03_finding_evidence.sql`, view `trishul.finding_evidence` |
+| Query per finding | `apps/api/trishul/evidence.py` |
+
+Setup, with a running Zetaris instance:
+
+```bash
+# 1. Start the history database on the Zetaris Docker network.
+TRISHUL_HISTORY_PASSWORD=<choose one> docker compose -f infra/zetaris/docker-compose.yml up -d
+
+# 2. Put the Zetaris and history settings in .env (see .env.example), then
+#    register both sources and save the join.
+python scripts/zetaris_setup.py
+
+# 3. Review a change so the history has rows (the demo repository's README
+#    stages one), then count each source and the join.
+python -m apps.api.trishul.cli review --repo examples/trishul-demo-repo --diff staged
+python scripts/zetaris_setup.py --check
+```
+
+Finding evidence is off until `ZETARIS_REST_URL` and `ZETARIS_API_KEY` are set. History is recorded only when `TRISHUL_HISTORY_DSN` is set and `psycopg` is installed. A failed Zetaris query is reported on the finding and in the review errors; it never changes the merge-readiness score. `POST /api/evidence` runs the query for a single finding, and `GET /api/evidence/status` reports what is configured.
+
+## Use it in a coding assistant
+
+The `.agents` directory holds a quality-coach mode, its rules, and the `coach` and `review-lens` skills. Open this repository in a coding assistant that loads custom modes and skills from it. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. An assistant's built-in `/review` is a separate command and does not use these rules.
+
+The quality-coach mode can read the repo. It cannot edit files or run a shell. Paste the diff yourself, then send the command. The assistant replies with a summary: what changed, the readiness, and finding counts. It lists each finding only after you ask for the detail. It does not comment on GitHub.
 
 For uncommitted work, paste the output of these commands and send `/coach`. Untracked files from the third command are reviewed as additions and are not staged.
 
@@ -148,7 +177,7 @@ git ls-files --others --exclude-standard
 
 For a branch, paste `git diff main...HEAD` and send `/coach main`. A branch name is compared with `HEAD` only, so uncommitted edits stay out of the review. If you pass a range that already contains `..` or `...`, that range is the whole review.
 
-Bob then lists bug, security, test, performance, and maintainability findings that cite an added line, explains each one, recommends a fix, and writes a short summary. It does not change the code. `.trishul.yml` still sets the profile.
+The assistant then lists bug, security, test, performance, and maintainability findings that cite an added line, explains each one, recommends a fix, and writes a short summary. It does not change the code. `.trishul.yml` still sets the profile.
 
 ## Tests
 
@@ -158,6 +187,6 @@ pytest
 
 ## Current status
 
-Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, optional GitHub posting with `--publish`, the review API, the review page, and an IBM Bob quality coach at `/coach`.
+Working: repository metadata, working/staged/commit-range diffs (including renames, spaced paths, and untracked files), heuristic bug/security/test/performance/maintainability review, optional OpenAI review, finding verification, per-line fixes, optional GitHub posting with `--publish`, the review API, the review page, Zetaris evidence on each finding, and a coding-assistant quality coach at `/coach`.
 
 `tests/test_benchmark.py` checks the planted sample and a clean change that already has tests.
