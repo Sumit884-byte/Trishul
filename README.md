@@ -150,6 +150,19 @@ For a branch, paste `git diff main...HEAD` and send `/coach main`. A branch name
 
 Bob then lists bug, security, test, performance, and maintainability findings that cite an added line, explains each one, recommends a fix, and writes a short summary. It does not change the code. `.trishul.yml` still sets the profile.
 
+## CI/CD
+
+`.github/workflows/ci-cd.yml` runs on every pull request and on pushes to `main`:
+
+| Job | Runs on | What it does |
+|---|---|---|
+| API tests | PRs and `main` | `pytest` on Python 3.11 and 3.12, and checks that the Vercel function imports with `api/requirements.txt` |
+| Web build | PRs and `main` | `npm ci` and `vite build` for `apps/web` |
+| Docker image | PRs and `main` | Builds the `Dockerfile`; on `main` it pushes `ghcr.io/<owner>/<repo>:latest` and a `sha-` tag |
+| Deploy to Vercel | `main` only | Deploys production after the tests and the build pass, then checks `/api/health` |
+
+The deploy job needs the repository secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` (the last two are in `.vercel/project.json` after `vercel link`). Without them it skips and says so in the job summary. If the Vercel project is already connected to this GitHub repository, turn off one of the two deploy paths so `main` is not deployed twice.
+
 ## Tests
 
 ```powershell
