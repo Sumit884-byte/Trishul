@@ -257,6 +257,7 @@ class ReviewPolicy(BaseModel):
     ignored_patterns: list[str] = []
     block_merge_on: list[str] = []
     critical_paths: list[str] = []
+    large_change: int = 300
 
 
 class ReviewResponse(BaseModel):

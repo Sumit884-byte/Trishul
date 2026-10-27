@@ -10,7 +10,7 @@ shown in the assistant's panel are recorded as displayed and may be rounded.
 - Repositories reviewed: **3**
 - Findings visibly reported: **151** across the two completed-looking result panes (47 for `Sumit884-byte/arka` and 104 for `sushh-05/barrier2action`). This is not a complete total because the `techfocus` screenshot has no final summary.
 - Findings visibly resolved by the assistant: **0**. The screenshots show review output, not verified fixes.
-- Helpful outcome rate in the dashboard: **1 of 3 (33%)**. The second result is incomplete and the third includes a non-zero command exit code, so both are recorded conservatively.
+- Helpful outcome rate: **1 of 3 (33%)**. The second result is incomplete and the third includes a non-zero command exit code, so both are recorded conservatively.
 
 ## Session evidence
 

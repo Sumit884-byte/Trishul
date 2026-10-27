@@ -1,10 +1,11 @@
+import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from .config import ConfigError, get_settings, resolve_repository, route_review_source
+from .config import ConfigError, get_settings, load_env, resolve_repository, route_review_source
 from .evidence import EvidenceService, evidence_settings
 from .github import GitHubClient, GitHubError
 from .fixes import prepare_fix
@@ -37,6 +38,17 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/workspace")
+def workspace() -> dict[str, str | bool]:
+    # A hosted deployment has no local working tree to review. Vercel sets
+    # VERCEL; TRISHUL_WORKSPACE overrides the detection either way.
+    load_env()
+    mode = os.environ.get("TRISHUL_WORKSPACE", "").strip().lower()
+    if mode not in ("local", "hosted"):
+        mode = "hosted" if os.environ.get("VERCEL") else "local"
+    return {"mode": mode, "local_reviews": mode == "local"}
 
 
 @app.post("/api/reviews", response_model=ReviewResponse)
