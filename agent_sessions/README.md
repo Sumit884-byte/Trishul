@@ -8,7 +8,7 @@ Recommended files:
 ```text
 <member>_<task>.png       task-session summary screenshot
 <member>_<task>.md        prompt, outcome, and related change
-usage.json                real usage imported into the dashboard
+usage.json                real usage, one entry per session
 ```
 
 Redact tokens, private repository URLs, and personal information when

@@ -25,6 +25,8 @@ def _isolated_env(monkeypatch):
         "ZETARIS_PASSWORD",
         "ZETARIS_EVIDENCE_LIMIT",
         "TRISHUL_HISTORY_DSN",
+        "TRISHUL_WORKSPACE",
+        "VERCEL",
     ):
         monkeypatch.delenv(key, raising=False)
 
