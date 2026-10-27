@@ -44,6 +44,7 @@ class ReviewOrchestrator:
         commit_range: str | None = None,
         pull_request: str | None = None,
         publish: bool = False,
+        model_mode: str | None = None,
     ) -> ReviewResponse:
         settings = get_settings()
         repository_path, pull_request, codebase = route_review_source(repository_path, pull_request)
@@ -83,7 +84,7 @@ class ReviewOrchestrator:
         change, ignored = apply_ignores(change, config.ignore)
         change = await asyncio.to_thread(self._load_documents, change, target, snapshot)
         try:
-            agents = self.agents if self.agents is not None else build_agents(settings)
+            agents = self.agents if self.agents is not None else build_agents(settings, model_mode)
         except ConfigError as exc:
             return self._failed(repository, change.source, [str(exc)], settings.max_context_files, change)
 
@@ -170,10 +171,19 @@ class ReviewOrchestrator:
             errors.extend(evidence_errors)
             # Record after querying so a review never cites its own findings.
             errors.extend(await asyncio.to_thread(evidence.record, repository.name, change.source, reported))
+        model = next(
+            (
+                {"provider": agent.name, "model": agent.model_id, "mode": getattr(agent, "used_mode", None) or "auto"}
+                for agent in selected
+                if getattr(agent, "model_id", None)
+            ),
+            None,
+        )
         return ReviewResponse(
             repository=public_repository(repository, settings.max_context_files),
             change=change,
             status=status,
+            model=model,
             findings=reported,
             agents=[agent.name for agent in selected],
             errors=errors,

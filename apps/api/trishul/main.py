@@ -7,9 +7,10 @@ from fastapi.responses import FileResponse
 from .config import ConfigError, get_settings, resolve_repository, route_review_source
 from .evidence import EvidenceService, evidence_settings
 from .github import GitHubClient, GitHubError
+from .meterless import MeterlessRuntime, meterless_settings, set_session_token, token_problem
 from .fixes import prepare_fix
 from .orchestrator import ReviewOrchestrator
-from .schemas import EvidenceQuery, Finding, FixRequest, FixResponse, FixSession, ReviewRequest, ReviewResponse
+from .schemas import EvidenceQuery, Finding, FixRequest, MeterlessStatus, MeterlessToken, FixResponse, FixSession, ReviewRequest, ReviewResponse
 from .workflow import FixWorkflow
 
 settings = get_settings()
@@ -48,6 +49,7 @@ async def create_review(request: ReviewRequest, _: None = Depends(require_token)
             request.commit_range,
             request.pull_request,
             request.publish,
+            request.model_mode,
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -65,6 +67,25 @@ def finding_evidence(finding: Finding, _: None = Depends(require_token)) -> Evid
     if service is None:
         raise HTTPException(status_code=400, detail="Set ZETARIS_REST_URL and ZETARIS_API_KEY to query Zetaris")
     return service.query(finding)
+
+
+@app.get("/api/meterless/status", response_model=MeterlessStatus)
+async def meterless_status(mode: str | None = None, _: None = Depends(require_token)) -> MeterlessStatus:
+    return await MeterlessRuntime().status("nemotron" if mode == "nemotron" else None)
+
+
+@app.post("/api/meterless/token", response_model=MeterlessStatus)
+async def meterless_token(request: MeterlessToken, _: None = Depends(require_token)) -> MeterlessStatus:
+    problem = token_problem(request.token.strip())
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    previous = meterless_settings()
+    set_session_token(request.token)
+    status = await MeterlessRuntime().status()
+    if status.state == "unauthorized":
+        # Keep whatever worked before rather than a token the runtime refused.
+        set_session_token(previous.token if previous.token_source == "page" else None)
+    return status
 
 
 def repository_for_fix(repository_path: str | None, relative_file: str) -> Path:

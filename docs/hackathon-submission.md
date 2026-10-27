@@ -52,6 +52,18 @@ it. The setup SQL is in `infra/zetaris/`; the query code is in
 `apps/api/trishul/evidence.py`. Credentials are read from environment
 variables only.
 
+## Meterless and NVIDIA Nemotron usage statement
+
+With `TRISHUL_LLM_PROVIDER=meterless`, the model review runs through the local
+Meterless runtime, an OpenAI-compatible endpoint at `http://127.0.0.1:8088/v1`.
+Trishul reads the model list from `GET /v1/models`, so a review only claims a
+model the runtime actually serves. Each request carries the runtime's proxy
+token and the `meterless-app: trishul` and `meterless-scope: user` headers.
+Nemotron mode routes the review to a Nemotron model from that list. The review
+page shows the runtime state and the routing choice, and every review response
+records the model id it ran on. The code is in `apps/api/trishul/meterless.py`;
+all settings come from `.env`.
+
 ## Coding assistant usage statement
 
 The team used AI coding assistants as repository-aware engineering partners
@@ -83,6 +95,7 @@ not show the assistant fixing findings, so the recorded resolved count is
 - Python, FastAPI, Pydantic
 - React, Vite, JavaScript
 - Zetaris Lightning, Postgres, MITRE CWE API
+- Meterless runtime, NVIDIA Nemotron
 - Git, GitHub Actions, GitHub CLI
 - AI-assisted developer tools
 - Code review, testing, security, developer productivity
@@ -95,6 +108,7 @@ not show the assistant fixing findings, so the recorded resolved count is
 - [ ] Demo starts with a real change or planted bug.
 - [ ] Review findings cite changed lines.
 - [ ] An expanded finding shows the Zetaris SQL and the returned rows.
+- [ ] The review header shows the Meterless model id in Nemotron mode.
 - [ ] Fix preview and human approval are shown.
 - [ ] Verification and re-review are shown.
 - [ ] Final readiness result is shown.
