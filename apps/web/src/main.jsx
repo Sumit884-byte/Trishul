@@ -15,29 +15,6 @@ const toneFor = (value) => value === "high" ? "high" : value === "medium" ? "med
 const findingKey = (finding) => `${finding.file}:${finding.line}:${finding.title}`;
 function Mark() { return <img className="brand-mark" src="/logo.png" alt="" />; }
 function Badge({ children, tone = "neutral" }) { return <span className={`badge ${tone}`}>{children}</span>; }
-function parseAssistantUsage(text, fileName) {
-  if (fileName.toLowerCase().endsWith(".csv")) {
-    const rows = text.trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(",").map((value) => value.trim().replace(/^"|"$/g, "")));
-    const headers = rows.shift() || [];
-    return rows.map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index] || ""])));
-  }
-  const parsed = JSON.parse(text);
-  return Array.isArray(parsed) ? parsed : parsed.sessions || parsed.tasks || [];
-}
-function AssistantImpactPanel({ usage, onImport, onClear }) {
-  const inputRef = React.useRef(null);
-  const totalCredits = usage.reduce((sum, item) => sum + Number(item.credits ?? item.coins ?? 0), 0);
-  const repositories = [...new Set(usage.map((item) => item.repository || item.repo).filter(Boolean))];
-  const members = [...new Set(usage.map((item) => item.member || item.author).filter(Boolean))];
-  const features = [...new Set(usage.flatMap((item) => Array.isArray(item.features) ? item.features : String(item.features || "").split(";")))].filter(Boolean);
-  const resolved = usage.reduce((sum, item) => sum + Number(item.resolved_findings ?? item.resolved ?? 0), 0);
-  const helpful = usage.filter((item) => String(item.helpful || item.outcome || "").toLowerCase().match(/yes|helpful|success|resolved|complete/)).length;
-  const categoryCounts = {};
-  usage.forEach((item) => String(item.finding_categories || item.categories || "").split(/[;,|]/).map((value) => value.trim().toLowerCase()).filter(Boolean).forEach((category) => { categoryCounts[category] = (categoryCounts[category] || 0) + 1; }));
-  const sortedCategories = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]);
-  async function importFile(event) { const file = event.target.files?.[0]; if (!file) return; try { onImport(parseAssistantUsage(await file.text(), file.name)); } catch { onImport(null, "Could not read that file. Use the documented JSON or CSV format."); } event.target.value = ""; }
-  return <section className="assistant-panel"><div className="section-title"><div><p className="kicker">Coding assistant evidence</p><h3>Assistant Impact</h3></div><div className="assistant-actions"><button className="proof-button" onClick={() => inputRef.current?.click()}>↑ Import usage</button>{usage.length > 0 && <button className="ghost-button" onClick={onClear}>Clear</button>}<input ref={inputRef} type="file" accept=".json,.csv,application/json,text/csv" hidden onChange={importFile} /></div></div>{usage.length === 0 ? <div className="assistant-empty"><div className="assistant-emblem">AI</div><div><h4>No assistant usage imported</h4><p>Import exported coding-assistant task summaries to calculate real credit usage and impact. Trishul never invents credit or outcome numbers.</p><small>Supported: JSON or CSV · see <code>docs/assistant-usage-schema.md</code></small></div></div> : <><div className="assistant-kpis"><div><strong>{totalCredits.toFixed(3)}</strong><span>credits used</span></div><div><strong>{usage.length}</strong><span>assistant tasks</span></div><div><strong>{repositories.length}</strong><span>repositories</span></div><div><strong>{resolved}</strong><span>findings resolved</span></div><div><strong>{usage.length ? Math.round((helpful / usage.length) * 100) : 0}%</strong><span>helpful outcomes</span></div></div><div className="assistant-detail-grid"><div><span className="impact-label">Usage by repository</span>{repositories.length ? repositories.map((repo) => <div className="assistant-bar-row" key={repo}><span>{repo}</span><b>{usage.filter((item) => (item.repository || item.repo) === repo).reduce((sum, item) => sum + Number(item.credits ?? item.coins ?? 0), 0).toFixed(3)}</b></div>) : <p className="impact-empty">No repository values provided.</p>}</div><div><span className="impact-label">Finding categories helped</span>{sortedCategories.length ? sortedCategories.slice(0, 8).map(([category, count]) => <div className="assistant-bar-row" key={category}><span>{category}</span><b>{count}</b></div>) : <p className="impact-empty">The imported data has no finding categories.</p>}</div><div><span className="impact-label">Assisted capabilities</span><div className="tags">{features.length ? features.slice(0, 12).map((feature) => <Badge tone="low" key={feature}>{feature}</Badge>) : <span className="impact-empty">No feature labels provided.</span>}</div><p className="assistant-members">{members.length ? `Contributors: ${members.join(", ")}` : "Contributor names were not included."}</p></div></div></>}</section>;
-}
 function ImpactPanel({ impact }) {
   if (!impact) return null;
   const edges = impact.edges || [];
@@ -188,7 +165,6 @@ function App() {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [expanded, setExpanded] = useState(null);
   const [promptKey, setPromptKey] = useState(null), [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState(() => { try { return JSON.parse(localStorage.getItem("trishul.finding-feedback") || "{}"); } catch { return {}; } });
-  const [assistantUsage, setAssistantUsage] = useState(() => { try { const saved = localStorage.getItem("trishul.assistant-usage"); const parsed = saved ? JSON.parse(saved) : []; return Array.isArray(parsed) ? parsed : []; } catch { return []; } });
   const [apiState, setApiState] = useState("checking"), [workspace, setWorkspace] = useState(null);
   useEffect(() => {
     let live = true;
@@ -199,7 +175,6 @@ function App() {
     return () => { live = false; clearInterval(timer); };
   }, []);
   const update = (key) => (event) => setForm({ ...form, [key]: event.target.value });
-  function importAssistantUsage(rows, error) { if (error) { setMessage(error); return; } setAssistantUsage(rows); localStorage.setItem("trishul.assistant-usage", JSON.stringify(rows)); }
   function routeSource(current) {
     let path = current.repository_path.trim();
     let pull = current.pull_request.trim();
@@ -287,7 +262,6 @@ function App() {
         {history.length > 0 && <section className="history"><div className="section-label"><span>02</span> Recent reviews</div>{history.map((entry) => <button className="history-item" key={entry.id} onClick={() => { setReview(entry.review); setBaseline(null); setSession(null); setPromptKey(null); setMessage(""); }}><span><strong>{entry.repository}</strong><small>{entry.branch} · {new Date(entry.createdAt).toLocaleDateString()}</small></span><span className="history-score">{entry.score ?? "—"}<small>{entry.findings} finding{entry.findings === 1 ? "" : "s"}</small></span></button>)}<button className="clear-history" onClick={() => { localStorage.removeItem("trishul.review-history"); setHistory([]); setBaseline(null); }}>Clear history</button></section>}
       </aside>
       <section className="content">{message && <div className="alert"><strong>Could not complete that.</strong> {message}</div>}
-        <AssistantImpactPanel usage={assistantUsage} onImport={importAssistantUsage} onClear={() => { setAssistantUsage([]); localStorage.removeItem("trishul.assistant-usage"); }} />
         <div className="content-head"><div><p className="kicker">Workspace overview</p><h2>{repository ? repository.name : "Ready when you are"}</h2>{repository && <p className="subline"><span className="branch">⌘</span> {repository.branch} <span className="slash">/</span> {review.change?.source}</p>}</div><div className="head-actions">{review && <Badge tone={review.status === "completed" ? "good" : "warn"}>{review.status}</Badge>}{review && <button className="proof-button" onClick={() => downloadProof(review, session)}>↓ Proof bundle</button>}<button className="ghost-button" onClick={() => { setReview(null); setSession(null); setBaseline(null); setPromptKey(null); }}>Clear</button></div></div>
         <div className="overview-grid"><section className={`readiness-card ${readiness?.status === "BLOCKED" ? "blocked" : ""}`}><div className="card-heading"><span>Merge readiness</span><span className="spark">◒</span></div><div className="score-row"><strong>{readiness ? readiness.score : "—"}</strong><div><span className="score-label">out of 100</span><Badge tone={readiness?.status === "READY TO MERGE" ? "good" : readiness ? "warn" : "neutral"}>{readiness?.status || "Awaiting review"}</Badge></div></div><div className="score-line"><span style={{ width: `${readiness?.score || 0}%` }} /></div>{readiness?.reasons?.length ? <ul className="reason-list">{readiness.reasons.slice(0, 2).map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p className="empty-copy">Run a review to get an evidence-based signal.</p>}</section>
           <section className="stats-card"><div className="card-heading"><span>Change footprint</span><span className="spark">↗</span></div><div className="stat-grid"><div><strong>{review?.change?.files?.length ?? "—"}</strong><span>files changed</span></div><div><strong className="red-text">{review?.change?.additions ?? "—"}</strong><span>lines added</span></div><div><strong>{review?.change?.deletions ?? "—"}</strong><span>lines removed</span></div></div><div className="tags">{(review?.impact?.risk_areas || ["Risk map appears here"]).slice(0, 3).map((tag) => <Badge key={tag}>{tag}</Badge>)}</div></section></div>
