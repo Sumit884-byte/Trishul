@@ -21,6 +21,8 @@ def _isolated_env(monkeypatch):
         "ZETARIS_REST_URL",
         "ZETARIS_ORG_ID",
         "ZETARIS_API_KEY",
+        "ZETARIS_USERNAME",
+        "ZETARIS_PASSWORD",
         "ZETARIS_EVIDENCE_LIMIT",
         "TRISHUL_HISTORY_DSN",
         "TRISHUL_WORKSPACE",

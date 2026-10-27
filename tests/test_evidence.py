@@ -60,7 +60,7 @@ def test_rule_titles_and_model_titles_map_to_cwe_entries():
 
 
 def test_setup_sql_requests_every_mapped_cwe_entry():
-    text = (SETUP / "02_cwe.sql").read_text()
+    text = fill((SETUP / "02_cwe.sql").read_text())
     ids = text.split("/cwe/weakness/", 1)[1].split('"', 1)[0]
     assert sorted(int(item) for item in ids.split(",")) == CATALOG_CWE
 
@@ -108,7 +108,7 @@ def test_attach_runs_one_query_per_distinct_finding():
     assert errors == []
     assert len(zetaris.requests) == 2
     assert attached[0].evidence_query.rows == attached[1].evidence_query.rows
-    assert attached[0].evidence_query.sql.startswith("SELECT review_id")
+    assert attached[0].evidence_query.sql.startswith("SELECT cwe_name, likelihood_of_exploit")
     assert attached[2].evidence_query.cwe_id is None
 
 
@@ -190,3 +190,65 @@ def test_setup_statements_split_outside_quotes_and_fill_placeholders(monkeypatch
     monkeypatch.setenv("TRISHUL_HISTORY_PASSWORD", "pw")
     assert fill('password "{{TRISHUL_HISTORY_PASSWORD}}"') == 'password "pw"'
     assert fill('"{{TRISHUL_HISTORY_JDBC_URL}}"') == '"jdbc:postgresql://trishul-history:5432/trishul"'
+
+
+class LoginZetaris:
+    """Answers /auth/login with Basic auth and accepts only the token it issued."""
+
+    def __init__(self):
+        self.logins = 0
+        self.token = "token-1"
+        self.requests = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.path.endswith("/auth/login"):
+            if request.headers.get("Authorization", "").startswith("Basic ") and request.headers.get("X-Org-ID") == "1":
+                self.logins += 1
+                self.token = f"token-{self.logins}"
+                return httpx.Response(200, json={"idToken": self.token, "refreshToken": "r"})
+            return httpx.Response(401)
+        if request.headers.get("Authorization") != f"Bearer {self.token}":
+            return httpx.Response(401)
+        return httpx.Response(200, json={"headers": ["one"], "data": [["1"]]})
+
+    def client(self, password="pw") -> ZetarisClient:
+        return ZetarisClient("http://zetaris.test/api/v1.0", "1", transport=httpx.MockTransport(self.handler), username="admin@zetaris.com", password=password)
+
+
+def test_username_and_password_log_in_and_send_the_id_token():
+    zetaris = LoginZetaris()
+    client = zetaris.client()
+    assert client.run("SELECT 1", 1) == (["one"], [["1"]])
+    assert client.run("SELECT 1", 1) == (["one"], [["1"]])
+    assert zetaris.logins == 1
+
+
+def test_an_expired_login_token_signs_in_again_once():
+    zetaris = LoginZetaris()
+    client = zetaris.client()
+    client.run("SELECT 1", 1)
+    zetaris.token = "rotated"
+    assert client.run("SELECT 1", 1) == (["one"], [["1"]])
+    assert zetaris.logins == 2
+
+
+def test_failed_login_is_reported_on_the_finding():
+    zetaris = LoginZetaris()
+
+    def refuse(request):
+        return httpx.Response(401) if request.url.path.endswith("/auth/login") else zetaris.handler(request)
+
+    client = ZetarisClient("http://zetaris.test/api/v1.0", "1", transport=httpx.MockTransport(refuse), username="a", password="wrong")
+    evidence = EvidenceService(client).query(_finding("Hardcoded credential"))
+    assert evidence.error == "Zetaris login failed (401)"
+
+
+def test_username_and_password_count_as_configured(monkeypatch):
+    from apps.api.trishul.evidence import evidence_settings
+
+    monkeypatch.setenv("ZETARIS_REST_URL", "http://zetaris.test/api/v1.0")
+    assert not evidence_settings().configured
+    monkeypatch.setenv("ZETARIS_USERNAME", "admin@zetaris.com")
+    monkeypatch.setenv("ZETARIS_PASSWORD", "pw")
+    assert evidence_settings().configured
