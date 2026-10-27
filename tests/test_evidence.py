@@ -108,7 +108,7 @@ def test_attach_runs_one_query_per_distinct_finding():
     assert errors == []
     assert len(zetaris.requests) == 2
     assert attached[0].evidence_query.rows == attached[1].evidence_query.rows
-    assert attached[0].evidence_query.sql.startswith("SELECT review_id")
+    assert attached[0].evidence_query.sql.startswith("SELECT cwe_name, likelihood_of_exploit")
     assert attached[2].evidence_query.cwe_id is None
 
 

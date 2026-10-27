@@ -27,17 +27,18 @@ from .schemas import EvidenceQuery, Finding
 
 
 EVIDENCE_VIEW = "trishul.finding_evidence"
+# What a reviewer reads first comes first: the weakness, then where it was seen.
 EVIDENCE_COLUMNS = (
-    "review_id",
-    "reviewed_at",
+    "cwe_name",
+    "likelihood_of_exploit",
     "repository",
     "file",
     "line",
+    "reviewed_at",
     "severity",
     "title",
     "cwe_id",
-    "cwe_name",
-    "likelihood_of_exploit",
+    "review_id",
 )
 # Each distinct query is one round trip, so a large review stops here.
 MAX_QUERIES = 12
