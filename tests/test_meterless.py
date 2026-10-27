@@ -19,7 +19,7 @@ from apps.api.trishul.orchestrator import ReviewOrchestrator
 from apps.api.trishul.schemas import ChangeSummary, RepositorySummary
 from tests.conftest import git, init_repo
 
-MODELS = ["llama-3.1-8b-instruct", "nvidia/nemotron-nano-9b-v2"]
+MODELS = ["meterless/fast", "meterless/auto", "meterless/text", "nvidia/nemotron-nano-9b-v2"]
 
 
 class Runtime:
@@ -50,6 +50,7 @@ class Runtime:
 
 def _runtime(fake, monkeypatch, **env):
     monkeypatch.setenv("METERLESS_TOKEN", env.pop("token", "proxy-123"))
+    monkeypatch.setenv("METERLESS_BASE_URL", env.pop("base_url", "http://127.0.0.1:8088"))
     for key, value in env.items():
         monkeypatch.setenv(f"METERLESS_{key.upper()}", value)
     return MeterlessRuntime(meterless_settings(), fake.transport())
@@ -65,7 +66,7 @@ def test_any_pasted_url_becomes_host_v1(pasted):
 
 def test_settings_come_from_env_with_plan_defaults(monkeypatch, tmp_path):
     settings = meterless_settings()
-    assert settings.base_url == "http://127.0.0.1:8088/v1"
+    assert settings.base_url == "http://127.0.0.1:8088/v1" and settings.auto_detect
     assert (settings.app, settings.scope, settings.timeout, settings.mode) == ("trishul", "user", 180, "auto")
     token = tmp_path / "proxy-token"
     token.write_text("from-file\n")
@@ -86,11 +87,51 @@ def test_placeholder_token_is_rejected_before_any_model_call(monkeypatch):
 def test_models_decides_online_and_sends_the_meterless_headers(monkeypatch):
     fake = Runtime()
     status = asyncio.run(_runtime(fake, monkeypatch).status())
-    assert status.state == "online" and status.model == MODELS[0]
+    assert status.state == "online" and status.model == "meterless/auto"
     request = next(item for item in fake.requests if item.url.path == "/v1/models")
     assert request.headers["Authorization"] == "Bearer proxy-123"
     assert request.headers["meterless-app"] == "trishul"
-    assert request.headers["meterless-scope"] == "user"
+    # meterless-scope belongs on chat requests only.
+    assert "meterless-scope" not in request.headers
+
+
+def test_models_without_meterless_routing_ids_is_offline(monkeypatch):
+    status = asyncio.run(_runtime(Runtime(models=["llama3"]), monkeypatch).status())
+    assert status.state == "offline" and "meterless/*" in status.detail
+
+
+def test_auto_detect_finds_the_runtime_on_a_later_port(monkeypatch):
+    fake = Runtime()
+    handler = fake.handler
+
+    def only_8787(request):
+        if request.url.port != 8787:
+            raise httpx.ConnectError("refused", request=request)
+        return handler(request)
+
+    monkeypatch.setenv("METERLESS_TOKEN", "proxy-123")
+    runtime = MeterlessRuntime(meterless_settings(), httpx.MockTransport(only_8787))
+    assert runtime.settings.auto_detect
+    status = asyncio.run(runtime.status())
+    assert status.state == "online"
+    assert status.base_url == "http://127.0.0.1:8787/v1"
+
+
+def test_auto_detect_saves_an_unauthorized_hit_too(monkeypatch):
+    monkeypatch.setenv("METERLESS_TOKEN", "wrong")
+    runtime = MeterlessRuntime(meterless_settings(), Runtime(status=401).transport())
+    status = asyncio.run(runtime.status())
+    assert status.state == "unauthorized"
+    assert status.base_url == "http://127.0.0.1:8088/v1"
+
+
+def test_token_defaults_to_the_runtime_state_dir(monkeypatch, tmp_path):
+    from apps.api.trishul import meterless
+
+    (tmp_path / "proxy-token").write_text("state-token\n")
+    monkeypatch.setattr(meterless, "STATE_DIRS", (str(tmp_path),))
+    settings = meterless_settings()
+    assert (settings.token, settings.token_source) == ("state-token", "runtime")
 
 
 @pytest.mark.parametrize("code", [401, 403])
@@ -106,10 +147,11 @@ def test_unreachable_runtime_is_offline_even_if_healthz_would_answer(monkeypatch
     assert status.state == "offline" and status.process_up
 
 
-def test_nemotron_mode_picks_a_nemotron_model():
+def test_routing_modes_auto_by_default_and_nemotron_when_asked():
     assert choose_model(MODELS, "nemotron", None) == "nvidia/nemotron-nano-9b-v2"
-    assert choose_model(MODELS, "auto", None) == MODELS[0]
-    assert choose_model(MODELS, "auto", MODELS[1]) == MODELS[1]
+    assert choose_model(MODELS, "auto", None) == "meterless/auto"
+    assert choose_model(["meterless/fast", "meterless/x-new"], "auto", None) == "meterless/fast"
+    assert choose_model(MODELS, "auto", "meterless/text") == "meterless/text"
     with pytest.raises(ConfigError):
         choose_model(["llama"], "nemotron", None)
     with pytest.raises(ConfigError):
@@ -123,6 +165,7 @@ def test_review_agent_calls_the_chosen_model_with_the_plan_timeout(monkeypatch):
     url, headers, model, timeout = asyncio.run(agent.target())
     assert url == "http://127.0.0.1:8088/v1/chat/completions"
     assert headers["meterless-app"] == "trishul"
+    assert headers["meterless-scope"] == "user"
     assert (model, timeout, agent.used_mode) == ("nvidia/nemotron-nano-9b-v2", 180, "nemotron")
 
 

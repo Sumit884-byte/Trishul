@@ -34,6 +34,9 @@ def _isolated_env(monkeypatch):
     ):
         monkeypatch.delenv(key, raising=False)
     meterless.set_session_token(None)
+    monkeypatch.setattr(meterless, "_detected_url", None)
+    # Never read a real runtime token from this machine during tests.
+    monkeypatch.setattr(meterless, "STATE_DIRS", ())
 
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:

@@ -167,21 +167,24 @@ Set the model provider to Meterless in `.env`, and reviews send the diff to the 
 
 ```bash
 TRISHUL_LLM_PROVIDER=meterless
-METERLESS_BASE_URL=http://127.0.0.1:8088
-METERLESS_TOKEN=<runtime proxy token>      # or METERLESS_TOKEN_FILE=<path to proxy-token>
 METERLESS_MODE=nemotron                    # or auto
+# Optional. Unset, Trishul Auto Detects the runtime and reads its proxy-token file.
+# METERLESS_BASE_URL=http://127.0.0.1:8088
+# METERLESS_TOKEN=<runtime proxy token>    # or METERLESS_TOKEN_FILE=<path>
 ```
+
+This follows the Meterless Runtime 0.90.0 provider contract.
 
 | Setting | Default | Notes |
 |---|---|---|
-| `METERLESS_BASE_URL` | `http://127.0.0.1:8088` | Any pasted form is normalized to `host/v1`, never `host/v1/v1` |
-| `METERLESS_TOKEN` / `METERLESS_TOKEN_FILE` | none | Sent as a bearer token. The placeholder `rt-local` is rejected |
-| `METERLESS_MODE` | `auto` | `auto` uses the first model from `GET /v1/models`; `nemotron` picks a Nemotron model |
+| `METERLESS_BASE_URL` | Auto Detect | Unset, Trishul tries ports 8088, 8090, 8787 and 11434 on `127.0.0.1`, `localhost` and `[::1]` and keeps the first online or unauthorized hit. A pasted URL is normalized to `host/v1`, never `host/v1/v1` |
+| `METERLESS_TOKEN` / `METERLESS_TOKEN_FILE` | `<stateDir>/proxy-token` | Sent as a bearer token. On macOS the runtime writes it to `~/Library/Application Support/ai.meterless.runtime/proxy-token`. The placeholder `rt-local` is rejected |
+| `METERLESS_MODE` | `auto` | `auto` uses the `meterless/auto` routing mode; `nemotron` picks a Nemotron route from `GET /v1/models` |
 | `METERLESS_MODEL` | none | Pins one model id; it must be listed by `GET /v1/models` |
 | `METERLESS_TIMEOUT` | `180` | Seconds per completion |
 | `METERLESS_APP`, `METERLESS_SCOPE` | `trishul`, `user` | Sent as the `meterless-app` and `meterless-scope` headers |
 
-Restart the API after editing `.env`. `GET /api/meterless/status` reports `online`, `unauthorized`, or `offline`, and the model it would use. `GET /healthz` on the runtime only shows the process is up, so the state comes from `GET /v1/models`; a 401 or 403 there is `unauthorized`. The review page shows the same state, lets you switch between Auto and Nemotron for each review, and shows a token field when the runtime is unauthorized. A token entered there lasts until the API restarts and is never written to disk. Every review response includes `model` with the provider, the model id, and the mode it ran in.
+Restart the API after editing `.env`. `GET /api/meterless/status` reports `online`, `unauthorized`, or `offline`, and the model it would use. `GET /healthz` on the runtime only shows the process is up, so the state comes from `GET /v1/models`: a 401 or 403 is `unauthorized`, a 200 listing `meterless/*` routing modes is `online`, and anything else is `offline`. The review page shows the same state, lets you switch between Auto and Nemotron for each review, and shows a token field when the runtime is unauthorized. A token entered there lasts until the API restarts and is never written to disk. Every review response includes `model` with the provider, the model id, and the mode it ran in.
 
 ## Use it in a coding assistant
 
