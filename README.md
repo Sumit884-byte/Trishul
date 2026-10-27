@@ -161,6 +161,31 @@ python scripts/zetaris_setup.py --check
 
 Finding evidence is off until `ZETARIS_REST_URL` is set with either `ZETARIS_API_KEY` or `ZETARIS_USERNAME` and `ZETARIS_PASSWORD`. With a username and password, Trishul signs in through `GET /auth/login` and sends the returned `idToken` as the bearer token, signing in again once if it expires. On the local Docker install, the REST API is published on host port 8768, so `ZETARIS_REST_URL=http://127.0.0.1:8768/api/v1.0`. History is recorded only when `TRISHUL_HISTORY_DSN` is set and `psycopg` is installed. A failed Zetaris query is reported on the finding and in the review errors; it never changes the merge-readiness score. `POST /api/evidence` runs the query for a single finding, and `GET /api/evidence/status` reports what is configured.
 
+## Meterless runtime
+
+Set the model provider to Meterless in `.env`, and reviews send the diff to the local Meterless runtime. The deterministic checks still run beside it.
+
+```bash
+TRISHUL_LLM_PROVIDER=meterless
+METERLESS_MODE=nemotron                    # or auto
+# Optional. Unset, Trishul Auto Detects the runtime and reads its proxy-token file.
+# METERLESS_BASE_URL=http://127.0.0.1:8088
+# METERLESS_TOKEN=<runtime proxy token>    # or METERLESS_TOKEN_FILE=<path>
+```
+
+This follows the Meterless Runtime 0.90.0 provider contract.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `METERLESS_BASE_URL` | Auto Detect | Unset, Trishul tries ports 8088, 8090, 8787 and 11434 on `127.0.0.1`, `localhost` and `[::1]` and keeps the first online or unauthorized hit. A pasted URL is normalized to `host/v1`, never `host/v1/v1` |
+| `METERLESS_TOKEN` / `METERLESS_TOKEN_FILE` | `<stateDir>/proxy-token` | Sent as a bearer token. On macOS the runtime writes it to `~/Library/Application Support/ai.meterless.runtime/proxy-token`. The placeholder `rt-local` is rejected |
+| `METERLESS_MODE` | `auto` | `auto` uses the `meterless/auto` routing mode; `nemotron` picks a Nemotron route from `GET /v1/models` |
+| `METERLESS_MODEL` | none | Pins one model id; it must be listed by `GET /v1/models` |
+| `METERLESS_TIMEOUT` | `180` | Seconds per completion |
+| `METERLESS_APP`, `METERLESS_SCOPE` | `trishul`, `user` | Sent as the `meterless-app` and `meterless-scope` headers |
+
+Restart the API after editing `.env`. `GET /api/meterless/status` reports `online`, `unauthorized`, or `offline`, and the model it would use. `GET /healthz` on the runtime only shows the process is up, so the state comes from `GET /v1/models`: a 401 or 403 is `unauthorized`, a 200 listing `meterless/*` routing modes is `online`, and anything else is `offline`. The review page shows the same state, lets you switch between Auto and Nemotron for each review, and shows a token field when the runtime is unauthorized. A token entered there lasts until the API restarts and is never written to disk. Every review response includes `model` with the provider, the model id, and the mode it ran in.
+
 ## Use it in a coding assistant
 
 The `.agents` directory holds a quality-coach mode, its rules, and the `coach` and `review-lens` skills. Open this repository in a coding assistant that loads custom modes and skills from it. In chat, type `/` and choose `coach`. `/quality-coach` only switches into the reviewer role. An assistant's built-in `/review` is a separate command and does not use these rules.

@@ -7,6 +7,7 @@ Severity = Literal["high", "medium", "low"]
 Category = Literal["bug", "security", "test", "performance", "maintainability", "documentation"]
 DiffSource = Literal["working", "staged", "committed"]
 ReviewStatus = Literal["completed", "partial", "failed"]
+ModelMode = Literal["auto", "nemotron"]
 
 
 class EvidenceQuery(BaseModel):
@@ -73,6 +74,7 @@ class ReviewRequest(BaseModel):
     commit_range: str | None = None
     pull_request: str | None = None
     publish: bool = False
+    model_mode: ModelMode | None = None
 
 
 class FixRequest(BaseModel):
@@ -260,6 +262,28 @@ class ReviewPolicy(BaseModel):
     large_change: int = 300
 
 
+class MeterlessStatus(BaseModel):
+    state: Literal["online", "unauthorized", "offline"]
+    active: bool = False
+    base_url: str
+    mode: ModelMode = "auto"
+    process_up: bool = False
+    models: list[str] = []
+    model: str | None = None
+    token_source: str = "none"
+    detail: str | None = None
+
+
+class ModelInfo(BaseModel):
+    provider: str
+    model: str
+    mode: ModelMode = "auto"
+
+
+class MeterlessToken(BaseModel):
+    token: str
+
+
 class ReviewResponse(BaseModel):
     repository: RepositorySummary
     change: ChangeSummary
@@ -277,3 +301,4 @@ class ReviewResponse(BaseModel):
     readiness: MergeReadiness | None = None
     impact: ImpactSummary | None = None
     policy: ReviewPolicy | None = None
+    model: ModelInfo | None = None

@@ -10,7 +10,7 @@ async function api(path, options = {}) {
   return data;
 }
 
-const initialForm = { repository_path: "", diff_source: "working", commit_range: "", pull_request: "" };
+const initialForm = { repository_path: "", diff_source: "working", commit_range: "", pull_request: "", model_mode: "" };
 const toneFor = (value) => value === "high" ? "high" : value === "medium" ? "medium" : value === "low" ? "low" : "neutral";
 const findingKey = (finding) => `${finding.file}:${finding.line}:${finding.title}`;
 function Mark() { return <img className="brand-mark" src="/logo.png" alt="" />; }
@@ -196,7 +196,7 @@ function App() {
     }
     if (routed.repository_path !== form.repository_path || routed.pull_request !== form.pull_request) setForm(routed);
     try {
-      const data = await api("/api/reviews", { method: "POST", body: JSON.stringify(routed) });
+      const data = await api("/api/reviews", { method: "POST", body: JSON.stringify({ ...routed, model_mode: routed.model_mode || null }) });
       setReview(data);
       if (data.status === "failed" && data.errors?.length) setMessage(data.errors.join(" "));
       setBaseline(history.find((entry) => entry.repository === (data.repository?.name || "Repository") && entry.branch === (data.repository?.branch || "unknown"))?.review || null);
@@ -256,13 +256,14 @@ function App() {
           <label>Repository path<input value={form.repository_path} onChange={update("repository_path")} placeholder="Local folder, or github.com/owner/repo" /></label>
           <div className="form-row"><label>Diff<select value={form.diff_source} onChange={update("diff_source")}><option value="working">Working tree</option><option value="staged">Staged changes</option><option value="committed">Commit range</option></select></label><label>Range<input value={form.commit_range} onChange={update("commit_range")} placeholder="HEAD~1..HEAD" /></label></div>
           <label>Pull request URL <span className="optional">optional</span><input value={form.pull_request} onChange={update("pull_request")} placeholder="github.com/org/repo/pull/42" /></label>
+          <RuntimePanel mode={form.model_mode} onMode={(value) => setForm((current) => ({ ...current, model_mode: value }))} />
           <button className="primary-button" disabled={busy}>{busy ? "Reviewing…" : "Run review"}<span>↗</span></button>
           <div className="sidebar-note"><span className="note-mark">✦</span><p>Every finding links back to an added line and explains the smallest useful fix.</p></div>
         </form>
         {history.length > 0 && <section className="history"><div className="section-label"><span>02</span> Recent reviews</div>{history.map((entry) => <button className="history-item" key={entry.id} onClick={() => { setReview(entry.review); setBaseline(null); setSession(null); setPromptKey(null); setMessage(""); }}><span><strong>{entry.repository}</strong><small>{entry.branch} · {new Date(entry.createdAt).toLocaleDateString()}</small></span><span className="history-score">{entry.score ?? "—"}<small>{entry.findings} finding{entry.findings === 1 ? "" : "s"}</small></span></button>)}<button className="clear-history" onClick={() => { localStorage.removeItem("trishul.review-history"); setHistory([]); setBaseline(null); }}>Clear history</button></section>}
       </aside>
       <section className="content">{message && <div className="alert"><strong>Could not complete that.</strong> {message}</div>}
-        <div className="content-head"><div><p className="kicker">Workspace overview</p><h2>{repository ? repository.name : "Ready when you are"}</h2>{repository && <p className="subline"><span className="branch">⌘</span> {repository.branch} <span className="slash">/</span> {review.change?.source}</p>}</div><div className="head-actions">{review && <Badge tone={review.status === "completed" ? "good" : "warn"}>{review.status}</Badge>}{review && <button className="proof-button" onClick={() => downloadProof(review, session)}>↓ Proof bundle</button>}<button className="ghost-button" onClick={() => { setReview(null); setSession(null); setBaseline(null); setPromptKey(null); }}>Clear</button></div></div>
+        <div className="content-head"><div><p className="kicker">Workspace overview</p><h2>{repository ? repository.name : "Ready when you are"}</h2>{repository && <p className="subline"><span className="branch">⌘</span> {repository.branch} <span className="slash">/</span> {review.change?.source}</p>}</div><div className="head-actions">{review?.model && <Badge tone="low">{review.model.model}{review.model.mode === "nemotron" ? " · nemotron" : ""}</Badge>}{review && <Badge tone={review.status === "completed" ? "good" : "warn"}>{review.status}</Badge>}{review && <button className="proof-button" onClick={() => downloadProof(review, session)}>↓ Proof bundle</button>}<button className="ghost-button" onClick={() => { setReview(null); setSession(null); setBaseline(null); setPromptKey(null); }}>Clear</button></div></div>
         <div className="overview-grid"><section className={`readiness-card ${readiness?.status === "BLOCKED" ? "blocked" : ""}`}><div className="card-heading"><span>Merge readiness</span><span className="spark">◒</span></div><div className="score-row"><strong>{readiness ? readiness.score : "—"}</strong><div><span className="score-label">out of 100</span><Badge tone={readiness?.status === "READY TO MERGE" ? "good" : readiness ? "warn" : "neutral"}>{readiness?.status || "Awaiting review"}</Badge></div></div><div className="score-line"><span style={{ width: `${readiness?.score || 0}%` }} /></div>{readiness?.reasons?.length ? <ul className="reason-list">{readiness.reasons.slice(0, 2).map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p className="empty-copy">Run a review to get an evidence-based signal.</p>}</section>
           <section className="stats-card"><div className="card-heading"><span>Change footprint</span><span className="spark">↗</span></div><div className="stat-grid"><div><strong>{review?.change?.files?.length ?? "—"}</strong><span>files changed</span></div><div><strong className="red-text">{review?.change?.additions ?? "—"}</strong><span>lines added</span></div><div><strong>{review?.change?.deletions ?? "—"}</strong><span>lines removed</span></div></div><div className="tags">{(review?.impact?.risk_areas || ["Risk map appears here"]).slice(0, 3).map((tag) => <Badge key={tag}>{tag}</Badge>)}</div></section></div>
         <CIPanel brief={review?.brief} />
@@ -304,6 +305,16 @@ function EvidencePanel({ evidence }) {
   const rows = evidence.rows || [], columns = evidence.columns || [];
   const status = evidence.error ? "query failed" : rows.length ? `${rows.length} matching row${rows.length === 1 ? "" : "s"}` : "no earlier match";
   return <div className="evidence-panel"><div className="evidence-head"><span className="detail-label">{evidence.engine} evidence{evidence.cwe_id ? ` · CWE-${evidence.cwe_id}` : ""}</span><Badge tone={evidence.error ? "warn" : rows.length ? "low" : "good"}>{status}</Badge></div><div className="evidence-grid"><div><span className="evidence-caption">SQL sent to {evidence.engine}</span><pre className="evidence-sql"><code>{evidence.sql}</code></pre></div><div><span className="evidence-caption">Rows returned</span>{evidence.error ? <p className="evidence-error">{evidence.error}</p> : rows.length ? <div className="evidence-table"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex} title={cell === null ? "" : String(cell)}>{cell === null ? "—" : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="evidence-empty">{evidence.cwe_id ? `No earlier review in the history reported CWE-${evidence.cwe_id}.` : "No earlier review in the history reported a finding with this title."}</p>}</div></div></div>;
+}
+
+function RuntimePanel({ mode, onMode }) {
+  const [status, setStatus] = useState(null), [token, setToken] = useState(""), [error, setError] = useState(""), [saving, setSaving] = useState(false);
+  async function refresh(nextMode = mode) { try { setStatus(await api(`/api/meterless/status${nextMode ? `?mode=${nextMode}` : ""}`)); } catch { setStatus(null); } }
+  useEffect(() => { refresh(); }, []);
+  if (!status?.active) return null;
+  async function saveToken(event) { event.preventDefault(); setSaving(true); setError(""); try { const next = await api("/api/meterless/token", { method: "POST", body: JSON.stringify({ token }) }); setStatus(next); if (next.state === "unauthorized") setError(next.detail || "The runtime rejected that token."); else setToken(""); } catch (failure) { setError(failure.message); } finally { setSaving(false); } }
+  const tone = status.state === "online" ? "good" : status.state === "unauthorized" ? "warn" : "high";
+  return <div className="runtime-panel"><div className="runtime-head"><span className="detail-label">Meterless runtime</span><Badge tone={tone}>{status.state}</Badge></div><label>Model routing<select value={mode || status.mode} onChange={(event) => { onMode(event.target.value); refresh(event.target.value); }}><option value="auto">Auto · first served model</option><option value="nemotron">Nemotron</option></select></label><p className="runtime-model">{status.model ? <>Model <code>{status.model}</code></> : status.detail || "No model chosen yet."}</p>{status.state === "unauthorized" && <div className="runtime-token"><input type="password" value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the runtime proxy token" aria-label="Meterless token" /><button className="secondary-button" type="button" onClick={saveToken} disabled={saving || !token.trim()}>{saving ? "Checking…" : "Use token"}</button></div>}{error && <p className="runtime-error">{error}</p>}<small className="runtime-url">{status.base_url}</small></div>;
 }
 
 function FindingCard({ finding, remote, feedback, open, onToggle, onPrepare, onFeedback, prompt, copied, onCopy }) {

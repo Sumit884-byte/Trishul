@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.api.trishul import config
+from apps.api.trishul import config, meterless
 
 
 @pytest.fixture(autouse=True)
@@ -25,10 +25,22 @@ def _isolated_env(monkeypatch):
         "ZETARIS_PASSWORD",
         "ZETARIS_EVIDENCE_LIMIT",
         "TRISHUL_HISTORY_DSN",
+        "METERLESS_BASE_URL",
+        "METERLESS_TOKEN",
+        "METERLESS_TOKEN_FILE",
+        "METERLESS_MODE",
+        "METERLESS_MODEL",
+        "METERLESS_APP",
+        "METERLESS_SCOPE",
+        "METERLESS_TIMEOUT",
         "TRISHUL_WORKSPACE",
         "VERCEL",
     ):
         monkeypatch.delenv(key, raising=False)
+    meterless.set_session_token(None)
+    monkeypatch.setattr(meterless, "_detected_url", None)
+    # Never read a real runtime token from this machine during tests.
+    monkeypatch.setattr(meterless, "STATE_DIRS", ())
 
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:

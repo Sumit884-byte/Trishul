@@ -29,12 +29,18 @@ class OpenAIReviewAgent(ReviewAgent):
             return True, "Reviews the full diff with the configured model"
         return False, "The diff has no patch to send"
 
+    async def target(self) -> tuple[str, dict[str, str], str, float]:
+        """Return the completions URL, request headers, model id, and timeout."""
+        headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
+        return f"{self.settings.openai_base_url}/chat/completions", headers, self.settings.openai_model, 30
+
     async def review(self, repository: RepositorySummary, change: ChangeSummary) -> list[Finding]:
         patch = change.patch.strip()
         if not patch:
             return []
+        url, headers, model, timeout = await self.target()
         payload = {
-            "model": self.settings.openai_model,
+            "model": model,
             "temperature": 0,
             "messages": [
                 {"role": "system", "content": _SYSTEM},
@@ -47,12 +53,10 @@ class OpenAIReviewAgent(ReviewAgent):
                 },
             ],
         }
-        headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
-        url = f"{self.settings.openai_base_url}/chat/completions"
         if self.client is not None:
             response = await self.client.post(url, json=payload, headers=headers)
         else:
-            async with httpx.AsyncClient(timeout=30) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(url, json=payload, headers=headers)
         response.raise_for_status()
         body = response.json()
