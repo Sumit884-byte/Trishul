@@ -3,8 +3,8 @@
     python scripts/zetaris_setup.py          # run infra/zetaris/setup/*.sql
     python scripts/zetaris_setup.py --check  # count rows in each source and the join
 
-Reads ZETARIS_REST_URL, ZETARIS_ORG_ID and ZETARIS_API_KEY from the environment
-or .env. Safe to re-run: statements that fail with "already exists" are skipped.
+Reads ZETARIS_REST_URL, ZETARIS_ORG_ID, and ZETARIS_API_KEY or ZETARIS_USERNAME
+and ZETARIS_PASSWORD from the environment or .env. Safe to re-run: statements that fail with "already exists" are skipped.
 """
 
 from __future__ import annotations
@@ -76,8 +76,8 @@ def fill(statement: str) -> str:
 def client() -> ZetarisClient:
     settings = evidence_settings()
     if not settings.configured:
-        raise ZetarisError("Set ZETARIS_REST_URL and ZETARIS_API_KEY")
-    return ZetarisClient(settings.rest_url, settings.org_id, settings.api_key, timeout=600)
+        raise ZetarisError("Set ZETARIS_REST_URL, and ZETARIS_API_KEY or ZETARIS_USERNAME and ZETARIS_PASSWORD")
+    return ZetarisClient.from_settings(settings, timeout=600)
 
 
 def setup(zetaris: ZetarisClient) -> None:

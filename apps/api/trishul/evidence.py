@@ -113,10 +113,12 @@ class EvidenceSettings:
     api_key: str | None
     limit: int
     history_dsn: str | None
+    username: str | None = None
+    password: str | None = None
 
     @property
     def configured(self) -> bool:
-        return bool(self.rest_url and self.api_key)
+        return bool(self.rest_url and (self.api_key or (self.username and self.password)))
 
 
 def evidence_settings() -> EvidenceSettings:
@@ -131,35 +133,91 @@ def evidence_settings() -> EvidenceSettings:
         api_key=os.environ.get("ZETARIS_API_KEY", "").strip() or None,
         limit=min(max(1, limit), 50),
         history_dsn=os.environ.get("TRISHUL_HISTORY_DSN", "").strip() or None,
+        username=os.environ.get("ZETARIS_USERNAME", "").strip() or None,
+        password=os.environ.get("ZETARIS_PASSWORD", "") or None,
     )
 
 
 class ZetarisClient:
-    """Runs one statement per call against the Zetaris REST API."""
+    """Runs one statement per call against the Zetaris REST API.
 
-    def __init__(self, rest_url: str, org_id: str, api_key: str, timeout: float = 60, transport: httpx.BaseTransport | None = None):
+    Authenticates with an API key, or with a username and password through
+    GET /auth/login, whose idToken is then sent as the bearer token.
+    """
+
+    def __init__(
+        self,
+        rest_url: str,
+        org_id: str,
+        api_key: str | None = None,
+        timeout: float = 60,
+        transport: httpx.BaseTransport | None = None,
+        username: str | None = None,
+        password: str | None = None,
+    ):
         self.rest_url = rest_url.rstrip("/")
         self.org_id = org_id
         self.api_key = api_key
         self.timeout = timeout
         self.transport = transport
+        self.username = username
+        self.password = password
+        self._token: str | None = None
+
+    @classmethod
+    def from_settings(cls, settings: EvidenceSettings, timeout: float = 60) -> "ZetarisClient":
+        return cls(settings.rest_url, settings.org_id, settings.api_key, timeout, username=settings.username, password=settings.password)
+
+    def _headers(self) -> dict[str, str]:
+        return {"X-Org-ID": self.org_id, "X-Request-ID": str(uuid.uuid4())}
+
+    def login(self) -> str:
+        if not (self.username and self.password):
+            raise ZetarisError("Set ZETARIS_API_KEY, or ZETARIS_USERNAME and ZETARIS_PASSWORD")
+        try:
+            with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+                response = client.get(f"{self.rest_url}/auth/login", auth=(self.username, self.password), headers=self._headers())
+        except httpx.HTTPError as exc:
+            raise ZetarisError(f"Cannot reach {self.rest_url}: {exc}") from exc
+        if response.status_code >= 400:
+            raise ZetarisError(f"Zetaris login failed ({response.status_code})")
+        try:
+            token = response.json().get("idToken")
+        except (ValueError, AttributeError):
+            token = None
+        if not isinstance(token, str) or not token:
+            raise ZetarisError("Zetaris login did not return an idToken")
+        self._token = token
+        return token
+
+    def _bearer(self) -> str:
+        if self.api_key:
+            return self.api_key
+        return self._token or self.login()
 
     def run(self, sql: str, limit: int = 100) -> tuple[list[str], list[list[Any]]]:
+        response = self._post(sql, limit)
+        if response.status_code in (401, 403) and not self.api_key and self._token:
+            # The login token expired; sign in again once.
+            self._token = None
+            response = self._post(sql, limit)
+        if response.status_code in (401, 403):
+            credential = "API key" if self.api_key else "login token"
+            raise ZetarisError(f"Zetaris rejected the {credential} ({response.status_code})")
+        return self._parse(response)
+
+    def _post(self, sql: str, limit: int) -> httpx.Response:
         # Zetaris rejects a trailing semicolon.
         statement = sql.strip().rstrip(";").strip()
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "X-Org-ID": self.org_id,
-            "X-Request-ID": str(uuid.uuid4()),
-        }
+        headers = {"Authorization": f"Bearer {self._bearer()}", **self._headers()}
         body = {"queryId": str(uuid.uuid4()), "sql": statement, "source": "SqlEditor", "limit": limit}
         try:
             with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
-                response = client.post(f"{self.rest_url}/sql-editor/sqls/run", json=body, headers=headers)
+                return client.post(f"{self.rest_url}/sql-editor/sqls/run", json=body, headers=headers)
         except httpx.HTTPError as exc:
             raise ZetarisError(f"Cannot reach {self.rest_url}: {exc}") from exc
-        if response.status_code in (401, 403):
-            raise ZetarisError(f"Zetaris rejected the API key ({response.status_code})")
+
+    def _parse(self, response: httpx.Response) -> tuple[list[str], list[list[Any]]]:
         if response.status_code >= 400:
             raise ZetarisError(f"Zetaris returned HTTP {response.status_code}: {_message(response)}")
         try:
@@ -234,7 +292,7 @@ class EvidenceService:
         settings = evidence_settings()
         if not settings.configured:
             return None
-        client = ZetarisClient(settings.rest_url, settings.org_id, settings.api_key)
+        client = ZetarisClient.from_settings(settings)
         history = HistoryStore(settings.history_dsn) if settings.history_dsn else None
         return cls(client, settings.limit, history)
 

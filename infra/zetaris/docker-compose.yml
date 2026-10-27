@@ -1,6 +1,8 @@
 # Postgres for past review findings. It joins the Zetaris Docker network so
 # Zetaris reaches it as trishul-history:5432, and publishes a host port so the
 # Trishul API can write to it.
+name: trishul-history
+
 services:
   trishul-history:
     image: postgres:16-alpine

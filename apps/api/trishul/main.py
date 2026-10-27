@@ -63,7 +63,7 @@ def evidence_status(_: None = Depends(require_token)) -> dict[str, bool]:
 def finding_evidence(finding: Finding, _: None = Depends(require_token)) -> EvidenceQuery:
     service = EvidenceService.from_env()
     if service is None:
-        raise HTTPException(status_code=400, detail="Set ZETARIS_REST_URL and ZETARIS_API_KEY to query Zetaris")
+        raise HTTPException(status_code=400, detail="Set ZETARIS_REST_URL, and ZETARIS_API_KEY or ZETARIS_USERNAME and ZETARIS_PASSWORD, to query Zetaris")
     return service.query(finding)
 
 
