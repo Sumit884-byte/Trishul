@@ -1,10 +1,11 @@
 -- Source 2: the MITRE CWE catalog (cwe-api.mitre.org), a Lightning REST table.
--- The id list matches CATALOG_CWE in apps/api/trishul/evidence.py.
+-- The setup script fills {{TRISHUL_CWE_IDS}} from CATALOG_CWE in
+-- apps/api/trishul/evidence.py, the CWE entries Trishul's rules map to.
 
 CREATE LIGHTNING DATABASE TRISHUL_CWE DESCRIBE BY "MITRE CWE weaknesses that Trishul review rules map to";
 
 CREATE LIGHTNING REST TABLE weakness_raw FROM TRISHUL_CWE REQUEST(
-    endpoint "https://cwe-api.mitre.org/api/v1/cwe/weakness/78,79,89,95,295,390,396,502,798,862",
+    endpoint "https://cwe-api.mitre.org/api/v1/cwe/weakness/{{TRISHUL_CWE_IDS}}",
     method "get",
     response_type "json",
     http_encoding "URLENCODED"

@@ -21,6 +21,8 @@ def _isolated_env(monkeypatch):
         "ZETARIS_REST_URL",
         "ZETARIS_ORG_ID",
         "ZETARIS_API_KEY",
+        "ZETARIS_USERNAME",
+        "ZETARIS_PASSWORD",
         "ZETARIS_EVIDENCE_LIMIT",
         "TRISHUL_HISTORY_DSN",
         "METERLESS_BASE_URL",
@@ -31,6 +33,8 @@ def _isolated_env(monkeypatch):
         "METERLESS_APP",
         "METERLESS_SCOPE",
         "METERLESS_TIMEOUT",
+        "TRISHUL_WORKSPACE",
+        "VERCEL",
     ):
         monkeypatch.delenv(key, raising=False)
     meterless.set_session_token(None)

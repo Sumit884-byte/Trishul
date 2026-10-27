@@ -201,6 +201,7 @@ class ReviewOrchestrator:
                 "ignored_patterns": list(config.ignore),
                 "block_merge_on": list(config.block_merge_on),
                 "critical_paths": list(config.critical_paths),
+                "large_change": config.large_change,
             },
         )
 

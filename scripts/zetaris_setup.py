@@ -3,8 +3,8 @@
     python scripts/zetaris_setup.py          # run infra/zetaris/setup/*.sql
     python scripts/zetaris_setup.py --check  # count rows in each source and the join
 
-Reads ZETARIS_REST_URL, ZETARIS_ORG_ID and ZETARIS_API_KEY from the environment
-or .env. Safe to re-run: statements that fail with "already exists" are skipped.
+Reads ZETARIS_REST_URL, ZETARIS_ORG_ID, and ZETARIS_API_KEY or ZETARIS_USERNAME
+and ZETARIS_PASSWORD from the environment or .env. Safe to re-run: statements that fail with "already exists" are skipped.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from apps.api.trishul.evidence import ZetarisClient, ZetarisError, evidence_settings  # noqa: E402
+from apps.api.trishul.evidence import CATALOG_CWE, ZetarisClient, ZetarisError, evidence_settings  # noqa: E402
 
 
 SETUP = ROOT / "infra" / "zetaris" / "setup"
@@ -25,6 +25,8 @@ DEFAULTS = {
     "TRISHUL_HISTORY_JDBC_URL": "jdbc:postgresql://trishul-history:5432/trishul",
     "ZETARIS_USER_AGENT": "trishul-review",
 }
+# Derived from the rule mapping, so the REST table can never drift from it.
+COMPUTED = {"TRISHUL_CWE_IDS": ",".join(str(cwe) for cwe in CATALOG_CWE)}
 PLACEHOLDER = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 CHECKS = (
     "SELECT COUNT(*) FROM trishul_history.review_findings",
@@ -63,7 +65,7 @@ def split_statements(text: str) -> list[str]:
 def fill(statement: str) -> str:
     def value(match: re.Match[str]) -> str:
         name = match.group(1)
-        found = os.environ.get(name, "").strip() or DEFAULTS.get(name)
+        found = COMPUTED.get(name) or os.environ.get(name, "").strip() or DEFAULTS.get(name)
         if not found:
             raise ZetarisError(f"Set {name} before running the setup")
         if '"' in found:
@@ -76,8 +78,8 @@ def fill(statement: str) -> str:
 def client() -> ZetarisClient:
     settings = evidence_settings()
     if not settings.configured:
-        raise ZetarisError("Set ZETARIS_REST_URL and ZETARIS_API_KEY")
-    return ZetarisClient(settings.rest_url, settings.org_id, settings.api_key, timeout=600)
+        raise ZetarisError("Set ZETARIS_REST_URL, and ZETARIS_API_KEY or ZETARIS_USERNAME and ZETARIS_PASSWORD")
+    return ZetarisClient.from_settings(settings, timeout=600)
 
 
 def setup(zetaris: ZetarisClient) -> None:

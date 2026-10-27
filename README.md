@@ -159,7 +159,7 @@ python -m apps.api.trishul.cli review --repo examples/trishul-demo-repo --diff s
 python scripts/zetaris_setup.py --check
 ```
 
-Finding evidence is off until `ZETARIS_REST_URL` and `ZETARIS_API_KEY` are set. History is recorded only when `TRISHUL_HISTORY_DSN` is set and `psycopg` is installed. A failed Zetaris query is reported on the finding and in the review errors; it never changes the merge-readiness score. `POST /api/evidence` runs the query for a single finding, and `GET /api/evidence/status` reports what is configured.
+Finding evidence is off until `ZETARIS_REST_URL` is set with either `ZETARIS_API_KEY` or `ZETARIS_USERNAME` and `ZETARIS_PASSWORD`. With a username and password, Trishul signs in through `GET /auth/login` and sends the returned `idToken` as the bearer token, signing in again once if it expires. On the local Docker install, the REST API is published on host port 8768, so `ZETARIS_REST_URL=http://127.0.0.1:8768/api/v1.0`. History is recorded only when `TRISHUL_HISTORY_DSN` is set and `psycopg` is installed. A failed Zetaris query is reported on the finding and in the review errors; it never changes the merge-readiness score. `POST /api/evidence` runs the query for a single finding, and `GET /api/evidence/status` reports what is configured.
 
 ## Meterless runtime
 

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import bundledAssistantUsage from "./assistant-usage.json";
 import "./styles.css";
 import "./history.css";
 
@@ -16,29 +15,6 @@ const toneFor = (value) => value === "high" ? "high" : value === "medium" ? "med
 const findingKey = (finding) => `${finding.file}:${finding.line}:${finding.title}`;
 function Mark() { return <img className="brand-mark" src="/logo.png" alt="" />; }
 function Badge({ children, tone = "neutral" }) { return <span className={`badge ${tone}`}>{children}</span>; }
-function parseAssistantUsage(text, fileName) {
-  if (fileName.toLowerCase().endsWith(".csv")) {
-    const rows = text.trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(",").map((value) => value.trim().replace(/^"|"$/g, "")));
-    const headers = rows.shift() || [];
-    return rows.map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index] || ""])));
-  }
-  const parsed = JSON.parse(text);
-  return Array.isArray(parsed) ? parsed : parsed.sessions || parsed.tasks || [];
-}
-function AssistantImpactPanel({ usage, onImport, onClear }) {
-  const inputRef = React.useRef(null);
-  const totalCredits = usage.reduce((sum, item) => sum + Number(item.credits ?? item.coins ?? 0), 0);
-  const repositories = [...new Set(usage.map((item) => item.repository || item.repo).filter(Boolean))];
-  const members = [...new Set(usage.map((item) => item.member || item.author).filter(Boolean))];
-  const features = [...new Set(usage.flatMap((item) => Array.isArray(item.features) ? item.features : String(item.features || "").split(";")))].filter(Boolean);
-  const resolved = usage.reduce((sum, item) => sum + Number(item.resolved_findings ?? item.resolved ?? 0), 0);
-  const helpful = usage.filter((item) => String(item.helpful || item.outcome || "").toLowerCase().match(/yes|helpful|success|resolved|complete/)).length;
-  const categoryCounts = {};
-  usage.forEach((item) => String(item.finding_categories || item.categories || "").split(/[;,|]/).map((value) => value.trim().toLowerCase()).filter(Boolean).forEach((category) => { categoryCounts[category] = (categoryCounts[category] || 0) + 1; }));
-  const sortedCategories = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]);
-  async function importFile(event) { const file = event.target.files?.[0]; if (!file) return; try { onImport(parseAssistantUsage(await file.text(), file.name)); } catch { onImport(null, "Could not read that file. Use the documented JSON or CSV format."); } event.target.value = ""; }
-  return <section className="assistant-panel"><div className="section-title"><div><p className="kicker">Coding assistant evidence</p><h3>Assistant Impact</h3></div><div className="assistant-actions"><button className="proof-button" onClick={() => inputRef.current?.click()}>↑ Import usage</button>{usage.length > 0 && <button className="ghost-button" onClick={onClear}>Clear</button>}<input ref={inputRef} type="file" accept=".json,.csv,application/json,text/csv" hidden onChange={importFile} /></div></div>{usage.length === 0 ? <div className="assistant-empty"><div className="assistant-emblem">AI</div><div><h4>No assistant usage imported</h4><p>Import exported coding-assistant task summaries to calculate real credit usage and impact. Trishul never invents credit or outcome numbers.</p><small>Supported: JSON or CSV · see <code>docs/assistant-usage-schema.md</code></small></div></div> : <><div className="assistant-kpis"><div><strong>{totalCredits.toFixed(3)}</strong><span>credits used</span></div><div><strong>{usage.length}</strong><span>assistant tasks</span></div><div><strong>{repositories.length}</strong><span>repositories</span></div><div><strong>{resolved}</strong><span>findings resolved</span></div><div><strong>{usage.length ? Math.round((helpful / usage.length) * 100) : 0}%</strong><span>helpful outcomes</span></div></div><div className="assistant-detail-grid"><div><span className="impact-label">Usage by repository</span>{repositories.length ? repositories.map((repo) => <div className="assistant-bar-row" key={repo}><span>{repo}</span><b>{usage.filter((item) => (item.repository || item.repo) === repo).reduce((sum, item) => sum + Number(item.credits ?? item.coins ?? 0), 0).toFixed(3)}</b></div>) : <p className="impact-empty">No repository values provided.</p>}</div><div><span className="impact-label">Finding categories helped</span>{sortedCategories.length ? sortedCategories.slice(0, 8).map(([category, count]) => <div className="assistant-bar-row" key={category}><span>{category}</span><b>{count}</b></div>) : <p className="impact-empty">Categories were not visible in the supplied screenshots.</p>}</div><div><span className="impact-label">Assisted capabilities</span><div className="tags">{features.length ? features.slice(0, 12).map((feature) => <Badge tone="low" key={feature}>{feature}</Badge>) : <span className="impact-empty">No feature labels provided.</span>}</div><p className="assistant-members">{members.length ? `Contributors: ${members.join(", ")}` : "Contributor names were not included."}</p></div></div></>}</section>;
-}
 function ImpactPanel({ impact }) {
   if (!impact) return null;
   const edges = impact.edges || [];
@@ -49,18 +25,21 @@ function PreflightPanel({ review }) {
   const files = review.change?.files?.length || 0, additions = review.change?.additions || 0, findings = review.findings || [];
   const high = findings.filter((finding) => finding.severity === "high").length;
   const checks = review.walkthrough?.checks || [], passedChecks = checks.filter((check) => check.passed).length;
-  const tooLarge = files > 8 || additions > 400;
+  // Same rule as the maintainability check: a file adding large_change lines or more.
+  const largeChange = review.policy?.large_change ?? 300;
+  const largeFiles = (review.change?.files || []).filter((file) => (file.additions || 0) >= largeChange);
+  const tooLarge = largeFiles.length > 0;
   const ready = review.readiness?.status === "READY TO MERGE" && high === 0;
   const recommendation = tooLarge ? "Consider splitting this change" : ready ? "Good candidate for a PR" : "Resolve review blockers first";
-  return <section className={`preflight-panel ${ready ? "ready" : "needs-work"}`}><div className="section-title"><div><p className="kicker">Before you open the PR</p><h3>PR preflight</h3></div><Badge tone={ready ? "good" : "warn"}>{ready ? "preflight passed" : "needs attention"}</Badge></div><p className="preflight-recommendation">{recommendation}</p><div className="preflight-grid"><div><strong>{files}</strong><span>files changed</span></div><div><strong>{additions}</strong><span>lines added</span></div><div><strong className={high ? "danger-text" : ""}>{high}</strong><span>high-risk findings</span></div><div><strong>{passedChecks}/{checks.length || "—"}</strong><span>checks passing</span></div></div><div className="preflight-checks"><span className={high === 0 ? "check-pass" : "check-fail"}>{high === 0 ? "✓" : "!"} No high-severity findings</span><span className={passedChecks === checks.length && checks.length > 0 ? "check-pass" : "check-neutral"}>{passedChecks === checks.length && checks.length > 0 ? "✓" : "○"} Repository checks detected</span><span className={!tooLarge ? "check-pass" : "check-fail"}>{!tooLarge ? "✓" : "!"} Change is reviewable</span></div>{tooLarge && <p className="preflight-tip">Try separating unrelated files or behavior changes into smaller commits before opening the PR.</p>}</section>;
+  return <section className={`preflight-panel ${ready ? "ready" : "needs-work"}`}><div className="section-title"><div><p className="kicker">Before you open the PR</p><h3>PR preflight</h3></div><Badge tone={ready ? "good" : "warn"}>{ready ? "preflight passed" : "needs attention"}</Badge></div><p className="preflight-recommendation">{recommendation}</p><div className="preflight-grid"><div><strong>{files}</strong><span>files changed</span></div><div><strong>{additions}</strong><span>lines added</span></div><div><strong className={high ? "danger-text" : ""}>{high}</strong><span>high-risk findings</span></div><div><strong>{passedChecks}/{checks.length || "—"}</strong><span>checks passing</span></div></div><div className="preflight-checks"><span className={high === 0 ? "check-pass" : "check-fail"}>{high === 0 ? "✓" : "!"} No high-severity findings</span><span className={passedChecks === checks.length && checks.length > 0 ? "check-pass" : "check-neutral"}>{passedChecks === checks.length && checks.length > 0 ? "✓" : "○"} Repository checks detected</span><span className={!tooLarge ? "check-pass" : "check-fail"}>{!tooLarge ? "✓" : "!"} Change is reviewable</span></div>{tooLarge && <p className="preflight-tip">{largeFiles.map((file) => file.path).join(", ")} {largeFiles.length === 1 ? "adds" : "each add"} {largeChange} or more lines, the large_change limit in .trishul.yml. Try separating unrelated changes into smaller commits before opening the PR.</p>}</section>;
 }
 function BehaviorPanel({ review }) {
   if (!review) return null;
   const lens = review.lens;
-  const signals = lens?.signals?.length ? lens.signals : ["Internal implementation behavior"];
-  const questions = lens?.questions?.length ? lens.questions : ["Does the new wording match the behavior the rest of the file describes?"];
+  const signals = lens?.signals || [];
+  const questions = lens?.questions || [];
   const summary = lens?.user_change || review.walkthrough?.summary || "The review found no behavior summary.";
-  return <section className="behavior-panel"><div className="section-title"><div><p className="kicker">Behavior lens</p><h3>What changes for users?</h3></div><span className="muted">{lens ? "Review lens · repo and diff" : "signals, not assumptions"}</span></div><div className="behavior-grid"><div className="behavior-block"><span className="impact-label">Observed in this diff</span><p>{summary}</p><div className="behavior-tags">{signals.map((signal) => <Badge key={signal} tone="low">{signal}</Badge>)}</div></div><div className="behavior-block questions"><span className="impact-label">Confirm before merge</span>{questions.map((question) => <p key={question}><span>?</span>{question}</p>)}</div></div></section>;
+  return <section className="behavior-panel"><div className="section-title"><div><p className="kicker">Behavior lens</p><h3>What changes for users?</h3></div><span className="muted">{lens ? "Review lens · repo and diff" : "signals, not assumptions"}</span></div><div className="behavior-grid"><div className="behavior-block"><span className="impact-label">Observed in this diff</span><p>{summary}</p><div className="behavior-tags">{signals.length ? signals.map((signal) => <Badge key={signal} tone="low">{signal}</Badge>) : <span className="impact-empty">No behavior signals attached.</span>}</div></div><div className="behavior-block questions"><span className="impact-label">Confirm before merge</span>{questions.length ? questions.map((question) => <p key={question}><span>?</span>{question}</p>) : <p className="impact-empty">The review lens raised no questions.</p>}</div></div></section>;
 }
 function TestGapPanel({ review }) {
   if (!review) return null;
@@ -96,10 +75,15 @@ function SecurityPathPanel({ review }) {
   const securityFiles = changed.filter((file) => /auth|login|permission|role|token|security|api|route|request|user/i.test(file));
   const relevant = securityFindings[0];
   const entry = relevant ? `${relevant.file}:${relevant.line}` : securityFiles[0] || "No security-sensitive entry point detected";
-  const boundary = relevant ? (relevant.title.toLowerCase().includes("auth") ? "Authentication / authorization boundary" : "Input validation boundary") : "Repository security boundary";
+  // Name the weakness from Zetaris's CWE evidence when the finding has it; otherwise use the finding itself.
+  const evidence = relevant?.evidence_query;
+  const cweColumn = evidence?.columns?.indexOf("cwe_name") ?? -1;
+  const cweName = cweColumn >= 0 ? evidence.rows?.find((row) => row[cweColumn])?.[cweColumn] : null;
+  const boundary = relevant ? (cweName ? `${cweName}${evidence.cwe_id ? ` (CWE-${evidence.cwe_id})` : ""}` : relevant.title) : "No verified weakness";
+  const boundarySource = cweName ? "CWE name from Zetaris evidence" : relevant ? "From the finding" : "Nothing to classify";
   const operation = relevant ? relevant.evidence : securityFiles.length ? "Security-sensitive file changed; inspect data flow and access checks." : "No verified security path was reported for this change.";
   const outcome = relevant?.suggested_fix || (relevant ? "Human review required before merge" : "No security blocker detected");
-  return <section className={`security-panel ${relevant ? "has-risk" : "clear"}`}><div className="section-title"><div><p className="kicker">Security lens</p><h3>Threat path</h3></div><Badge tone={relevant ? "high" : "good"}>{relevant ? `${securityFindings.length} security finding${securityFindings.length === 1 ? "" : "s"}` : "no verified blocker"}</Badge></div><p className="security-intro">{relevant ? "This is the shortest evidence path Trishul found from an exposed entry point to a sensitive operation." : "Trishul found no verified security finding in the changed lines. Review the highlighted surface before merging."}</p><div className="threat-flow"><div className="threat-node"><span>01 · Entry point</span><strong>{entry}</strong><small>Changed surface</small></div><b>→</b><div className="threat-node"><span>02 · Boundary</span><strong>{boundary}</strong><small>Where access or input is checked</small></div><b>→</b><div className="threat-node"><span>03 · Operation</span><strong>{operation}</strong><small>Evidence from the review</small></div><b>→</b><div className="threat-node outcome"><span>04 · Outcome</span><strong>{outcome}</strong><small>What should happen next</small></div></div></section>;
+  return <section className={`security-panel ${relevant ? "has-risk" : "clear"}`}><div className="section-title"><div><p className="kicker">Security lens</p><h3>Threat path</h3></div><Badge tone={relevant ? "high" : "good"}>{relevant ? `${securityFindings.length} security finding${securityFindings.length === 1 ? "" : "s"}` : "no verified blocker"}</Badge></div><p className="security-intro">{relevant ? "This is the shortest evidence path Trishul found from an exposed entry point to a sensitive operation." : "Trishul found no verified security finding in the changed lines. Review the highlighted surface before merging."}</p><div className="threat-flow"><div className="threat-node"><span>01 · Entry point</span><strong>{entry}</strong><small>Changed surface</small></div><b>→</b><div className="threat-node"><span>02 · Weakness</span><strong>{boundary}</strong><small>{boundarySource}</small></div><b>→</b><div className="threat-node"><span>03 · Operation</span><strong>{operation}</strong><small>Evidence from the review</small></div><b>→</b><div className="threat-node outcome"><span>04 · Outcome</span><strong>{outcome}</strong><small>What should happen next</small></div></div></section>;
 }
 function DisagreementPanel({ review }) {
   if (!review?.orchestration) return null;
@@ -137,7 +121,7 @@ function CompatibilityPanel({ review }) {
   const removed = files.filter((file) => file.status === "deleted" || file.status === "renamed");
   if (removed.length) checks.push({ label: "Removed surface", detail: `${removed.length} deleted or renamed file${removed.length === 1 ? "" : "s"} may affect imports or consumers.`, tone: "high" });
   if (!checks.length) checks.push({ label: "No compatibility surface detected", detail: "No dependency, API, data, or removed-file signals were found in this change.", tone: "good" });
-  return <section className="compat-panel"><div className="section-title"><div><p className="kicker">Compatibility lens</p><h3>What could break downstream?</h3></div><span className="muted">contract-aware checks</span></div><div className="compat-list">{checks.map((check) => <div className="compat-item" key={check.label}><span className={`compat-icon ${check.tone}`}>{check.tone === "good" ? "✓" : "!"}</span><div><strong>{check.label}</strong><p>{check.detail}</p></div></div>)}</div></section>;
+  return <section className="compat-panel"><div className="section-title"><div><p className="kicker">Compatibility lens</p><h3>What could break downstream?</h3></div><span className="muted">file-path signals</span></div><div className="compat-list">{checks.map((check) => <div className="compat-item" key={check.label}><span className={`compat-icon ${check.tone}`}>{check.tone === "good" ? "✓" : "!"}</span><div><strong>{check.label}</strong><p>{check.detail}</p></div></div>)}</div></section>;
 }
 
 function downloadProof(review, session) {
@@ -181,9 +165,16 @@ function App() {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [expanded, setExpanded] = useState(null);
   const [promptKey, setPromptKey] = useState(null), [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState(() => { try { return JSON.parse(localStorage.getItem("trishul.finding-feedback") || "{}"); } catch { return {}; } });
-  const [assistantUsage, setAssistantUsage] = useState(() => { try { const saved = localStorage.getItem("trishul.assistant-usage"); const parsed = saved ? JSON.parse(saved) : []; return parsed.length ? parsed : bundledAssistantUsage; } catch { return bundledAssistantUsage; } });
+  const [apiState, setApiState] = useState("checking"), [workspace, setWorkspace] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const check = () => fetch("/api/health").then((response) => { if (live) setApiState(response.ok ? "connected" : "unreachable"); }).catch(() => { if (live) setApiState("unreachable"); });
+    check();
+    api("/api/workspace").then((data) => { if (live) setWorkspace(data); }).catch(() => {});
+    const timer = setInterval(check, 15000);
+    return () => { live = false; clearInterval(timer); };
+  }, []);
   const update = (key) => (event) => setForm({ ...form, [key]: event.target.value });
-  function importAssistantUsage(rows, error) { if (error) { setMessage(error); return; } setAssistantUsage(rows); localStorage.setItem("trishul.assistant-usage", JSON.stringify(rows)); }
   function routeSource(current) {
     let path = current.repository_path.trim();
     let pull = current.pull_request.trim();
@@ -198,8 +189,7 @@ function App() {
   async function runReview(event) {
     event.preventDefault(); setBusy(true); setMessage(""); setSession(null); setPromptKey(null);
     const routed = routeSource(form);
-    const hosted = /(^|\.)vercel\.app$/i.test(window.location.hostname);
-    if (hosted && !routed.repository_path && !routed.pull_request) {
+    if (workspace && !workspace.local_reviews && !routed.repository_path && !routed.pull_request) {
       setMessage("Hosted reviews need a public GitHub repository URL or pull-request URL. A working tree exists only on your local machine.");
       setBusy(false);
       return;
@@ -259,7 +249,7 @@ function App() {
   }
   const findings = review?.findings || [], readiness = review?.readiness, repository = review?.repository;
   return <div className={`app-shell ${darkMode ? "dark" : ""}`}>
-    <header className="topbar"><a className="brand" href="#top"><Mark /><span>trishul</span></a><div className="topbar-right"><span className="eyebrow">LOCAL REVIEW WORKSPACE</span><span className="status-dot" /><span className="muted">API connected</span><button className="theme-toggle" onClick={() => { const next = !darkMode; setDarkMode(next); try { localStorage.setItem("trishul.theme", next ? "dark" : "light"); } catch {} }} aria-label="Toggle dark mode">{darkMode ? "☀ Light" : "◐ Dark"}</button></div></header>
+    <header className="topbar"><a className="brand" href="#top"><Mark /><span>trishul</span></a><div className="topbar-right"><span className="eyebrow">{workspace ? `${workspace.mode.toUpperCase()} REVIEW WORKSPACE` : "REVIEW WORKSPACE"}</span><span className={`status-dot ${apiState}`} /><span className="muted">{apiState === "connected" ? "API connected" : apiState === "unreachable" ? "API unreachable" : "Checking API…"}</span><button className="theme-toggle" onClick={() => { const next = !darkMode; setDarkMode(next); try { localStorage.setItem("trishul.theme", next ? "dark" : "light"); } catch {} }} aria-label="Toggle dark mode">{darkMode ? "☀ Light" : "◐ Dark"}</button></div></header>
     <main className="layout" id="top">
       <aside className="sidebar"><div className="intro"><p className="kicker">Code review, with receipts.</p><h1>See what changed.<br /><em>Know what ships.</em></h1><p className="intro-copy">A calm, repository-aware review for the work in front of you.</p></div>
         <form className="review-form" onSubmit={runReview}><div className="section-label"><span>01</span> Review source</div>
@@ -273,7 +263,6 @@ function App() {
         {history.length > 0 && <section className="history"><div className="section-label"><span>02</span> Recent reviews</div>{history.map((entry) => <button className="history-item" key={entry.id} onClick={() => { setReview(entry.review); setBaseline(null); setSession(null); setPromptKey(null); setMessage(""); }}><span><strong>{entry.repository}</strong><small>{entry.branch} · {new Date(entry.createdAt).toLocaleDateString()}</small></span><span className="history-score">{entry.score ?? "—"}<small>{entry.findings} finding{entry.findings === 1 ? "" : "s"}</small></span></button>)}<button className="clear-history" onClick={() => { localStorage.removeItem("trishul.review-history"); setHistory([]); setBaseline(null); }}>Clear history</button></section>}
       </aside>
       <section className="content">{message && <div className="alert"><strong>Could not complete that.</strong> {message}</div>}
-        <AssistantImpactPanel usage={assistantUsage} onImport={importAssistantUsage} onClear={() => { setAssistantUsage([]); localStorage.removeItem("trishul.assistant-usage"); }} />
         <div className="content-head"><div><p className="kicker">Workspace overview</p><h2>{repository ? repository.name : "Ready when you are"}</h2>{repository && <p className="subline"><span className="branch">⌘</span> {repository.branch} <span className="slash">/</span> {review.change?.source}</p>}</div><div className="head-actions">{review?.model && <Badge tone="low">{review.model.model}{review.model.mode === "nemotron" ? " · nemotron" : ""}</Badge>}{review && <Badge tone={review.status === "completed" ? "good" : "warn"}>{review.status}</Badge>}{review && <button className="proof-button" onClick={() => downloadProof(review, session)}>↓ Proof bundle</button>}<button className="ghost-button" onClick={() => { setReview(null); setSession(null); setBaseline(null); setPromptKey(null); }}>Clear</button></div></div>
         <div className="overview-grid"><section className={`readiness-card ${readiness?.status === "BLOCKED" ? "blocked" : ""}`}><div className="card-heading"><span>Merge readiness</span><span className="spark">◒</span></div><div className="score-row"><strong>{readiness ? readiness.score : "—"}</strong><div><span className="score-label">out of 100</span><Badge tone={readiness?.status === "READY TO MERGE" ? "good" : readiness ? "warn" : "neutral"}>{readiness?.status || "Awaiting review"}</Badge></div></div><div className="score-line"><span style={{ width: `${readiness?.score || 0}%` }} /></div>{readiness?.reasons?.length ? <ul className="reason-list">{readiness.reasons.slice(0, 2).map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p className="empty-copy">Run a review to get an evidence-based signal.</p>}</section>
           <section className="stats-card"><div className="card-heading"><span>Change footprint</span><span className="spark">↗</span></div><div className="stat-grid"><div><strong>{review?.change?.files?.length ?? "—"}</strong><span>files changed</span></div><div><strong className="red-text">{review?.change?.additions ?? "—"}</strong><span>lines added</span></div><div><strong>{review?.change?.deletions ?? "—"}</strong><span>lines removed</span></div></div><div className="tags">{(review?.impact?.risk_areas || ["Risk map appears here"]).slice(0, 3).map((tag) => <Badge key={tag}>{tag}</Badge>)}</div></section></div>
@@ -315,7 +304,7 @@ function fixPrompt(review, finding) {
 function EvidencePanel({ evidence }) {
   const rows = evidence.rows || [], columns = evidence.columns || [];
   const status = evidence.error ? "query failed" : rows.length ? `${rows.length} matching row${rows.length === 1 ? "" : "s"}` : "no earlier match";
-  return <div className="evidence-panel"><div className="evidence-head"><span className="detail-label">{evidence.engine} evidence{evidence.cwe_id ? ` · CWE-${evidence.cwe_id}` : ""}</span><Badge tone={evidence.error ? "warn" : rows.length ? "low" : "good"}>{status}</Badge></div><div className="evidence-grid"><div><span className="evidence-caption">SQL sent to {evidence.engine}</span><pre className="evidence-sql"><code>{evidence.sql}</code></pre></div><div><span className="evidence-caption">Rows returned</span>{evidence.error ? <p className="evidence-error">{evidence.error}</p> : rows.length ? <div className="evidence-table"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell === null ? "—" : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="evidence-empty">No earlier review reported this weakness. This is its first appearance in the history.</p>}</div></div></div>;
+  return <div className="evidence-panel"><div className="evidence-head"><span className="detail-label">{evidence.engine} evidence{evidence.cwe_id ? ` · CWE-${evidence.cwe_id}` : ""}</span><Badge tone={evidence.error ? "warn" : rows.length ? "low" : "good"}>{status}</Badge></div><div className="evidence-grid"><div><span className="evidence-caption">SQL sent to {evidence.engine}</span><pre className="evidence-sql"><code>{evidence.sql}</code></pre></div><div><span className="evidence-caption">Rows returned</span>{evidence.error ? <p className="evidence-error">{evidence.error}</p> : rows.length ? <div className="evidence-table"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex} title={cell === null ? "" : String(cell)}>{cell === null ? "—" : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="evidence-empty">{evidence.cwe_id ? `No earlier review in the history reported CWE-${evidence.cwe_id}.` : "No earlier review in the history reported a finding with this title."}</p>}</div></div></div>;
 }
 
 function RuntimePanel({ mode, onMode }) {
