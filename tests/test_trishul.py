@@ -421,3 +421,22 @@ def test_openai_findings_are_verified_against_the_diff():
     kept, summary = verify_findings(findings, change)
     assert [item.title for item in kept] == ["Real"]
     assert summary.dropped == 1
+
+
+def test_workspace_mode_is_local_unless_hosted(monkeypatch):
+    assert client.get("/api/workspace").json() == {"mode": "local", "local_reviews": True}
+    monkeypatch.setenv("VERCEL", "1")
+    assert client.get("/api/workspace").json() == {"mode": "hosted", "local_reviews": False}
+    monkeypatch.setenv("TRISHUL_WORKSPACE", "local")
+    assert client.get("/api/workspace").json()["mode"] == "local"
+
+
+def test_review_policy_reports_the_large_change_limit(tmp_path, monkeypatch):
+    repo = init_repo(tmp_path)
+    (repo / ".trishul.yml").write_text("large_change: 120\n")
+    (repo / "app.py").write_text("value = 1\n")
+    git(repo, "add", "app.py")
+    monkeypatch.setenv("TRISHUL_ALLOWED_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRISHUL_LLM_PROVIDER", "mock")
+    result = asyncio.run(ReviewOrchestrator().review(str(repo), "staged"))
+    assert result.policy.large_change == 120
