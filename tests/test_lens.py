@@ -33,7 +33,7 @@ def _change() -> ChangeSummary:
     )
 
 
-def test_bob_reads_the_doc_diff_and_skips_a_unit_test_for_markdown(tmp_path):
+def test_lens_reads_the_doc_diff_and_skips_a_unit_test_for_markdown(tmp_path):
     brief = ReviewBrief(
         ci=CISummary(
             available=True,
@@ -45,7 +45,7 @@ def test_bob_reads_the_doc_diff_and_skips_a_unit_test_for_markdown(tmp_path):
         justification="Docs only.",
     )
     lens = read_lens(tmp_path, _change(), None, object(), brief)
-    assert lens.author == "IBM Bob"
+    assert lens.author == "Review lens"
     assert "RDMA-capable network" in lens.user_change
     assert "still says: The host path still uses NVLink" in lens.user_change
     assert "Documentation" in lens.signals
@@ -55,7 +55,7 @@ def test_bob_reads_the_doc_diff_and_skips_a_unit_test_for_markdown(tmp_path):
     assert not any("regression test" in item.lower() for item in lens.test_gaps)
 
 
-def test_bob_names_a_local_test_that_mentions_the_changed_module(tmp_path):
+def test_lens_names_a_local_test_that_mentions_the_changed_module(tmp_path):
     source = tmp_path / "apps" / "api"
     source.mkdir(parents=True)
     (source / "load_users.py").write_text("def load_users():\n    return []\n")

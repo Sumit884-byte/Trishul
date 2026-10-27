@@ -1,0 +1,25 @@
+# Postgres for past review findings. It joins the Zetaris Docker network so
+# Zetaris reaches it as trishul-history:5432, and publishes a host port so the
+# Trishul API can write to it.
+services:
+  trishul-history:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: trishul
+      POSTGRES_USER: trishul
+      POSTGRES_PASSWORD: ${TRISHUL_HISTORY_PASSWORD:?set TRISHUL_HISTORY_PASSWORD}
+    ports:
+      - "127.0.0.1:${TRISHUL_HISTORY_PORT:-5433}:5432"
+    volumes:
+      - ./history:/docker-entrypoint-initdb.d:ro
+      - trishul-history:/var/lib/postgresql/data
+    networks: [zetaris]
+    restart: unless-stopped
+
+volumes:
+  trishul-history:
+
+networks:
+  zetaris:
+    external: true
+    name: ${ZETARIS_NETWORK:-zetaris_default}

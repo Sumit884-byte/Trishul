@@ -9,6 +9,15 @@ DiffSource = Literal["working", "staged", "committed"]
 ReviewStatus = Literal["completed", "partial", "failed"]
 
 
+class EvidenceQuery(BaseModel):
+    engine: str = "Zetaris"
+    sql: str
+    cwe_id: int | None = None
+    columns: list[str] = []
+    rows: list[list[str | int | float | bool | None]] = []
+    error: str | None = None
+
+
 class Finding(BaseModel):
     severity: Severity
     category: Category
@@ -24,6 +33,7 @@ class Finding(BaseModel):
     suggestion: str | None = None
     nit: bool = False
     code_context: str | None = None
+    evidence_query: EvidenceQuery | None = None
 
 
 class RepositorySummary(BaseModel):
@@ -188,7 +198,7 @@ class ReviewBrief(BaseModel):
 
 
 class ReviewLens(BaseModel):
-    author: str = "IBM Bob"
+    author: str = "Review lens"
     user_change: str
     signals: list[str] = []
     questions: list[str] = []

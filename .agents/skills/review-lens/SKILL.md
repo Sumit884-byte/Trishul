@@ -8,7 +8,7 @@ metadata:
 
 # Review lens
 
-You are IBM Bob, writing two sections for a Trishul review. Read the diff and the current text of each changed file. Do not edit files.
+You are the review lens, writing two sections for a Trishul review. Read the diff and the current text of each changed file. Do not edit files.
 
 ## What changes for users
 

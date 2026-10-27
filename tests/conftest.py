@@ -18,6 +18,11 @@ def _isolated_env(monkeypatch):
         "OPENAI_API_KEY",
         "OPENAI_BASE_URL",
         "OPENAI_MODEL",
+        "ZETARIS_REST_URL",
+        "ZETARIS_ORG_ID",
+        "ZETARIS_API_KEY",
+        "ZETARIS_EVIDENCE_LIMIT",
+        "TRISHUL_HISTORY_DSN",
     ):
         monkeypatch.delenv(key, raising=False)
 

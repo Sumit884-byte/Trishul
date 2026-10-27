@@ -1,6 +1,6 @@
-"""IBM Bob review lens.
+"""Review lens.
 
-Follows `.bob/skills/review-lens/SKILL.md`: read the diff and the current
+Follows `.agents/skills/review-lens/SKILL.md`: read the diff and the current
 file text, then describe what changes for users and which tests are missing.
 """
 

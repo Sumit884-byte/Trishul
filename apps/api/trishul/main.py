@@ -5,10 +5,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from .config import ConfigError, get_settings, resolve_repository, route_review_source
+from .evidence import EvidenceService, evidence_settings
 from .github import GitHubClient, GitHubError
 from .fixes import prepare_fix
 from .orchestrator import ReviewOrchestrator
-from .schemas import FixRequest, FixResponse, FixSession, ReviewRequest, ReviewResponse
+from .schemas import EvidenceQuery, Finding, FixRequest, FixResponse, FixSession, ReviewRequest, ReviewResponse
 from .workflow import FixWorkflow
 
 settings = get_settings()
@@ -50,6 +51,20 @@ async def create_review(request: ReviewRequest, _: None = Depends(require_token)
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/evidence/status")
+def evidence_status(_: None = Depends(require_token)) -> dict[str, bool]:
+    settings = evidence_settings()
+    return {"zetaris": settings.configured, "history": bool(settings.history_dsn)}
+
+
+@app.post("/api/evidence", response_model=EvidenceQuery)
+def finding_evidence(finding: Finding, _: None = Depends(require_token)) -> EvidenceQuery:
+    service = EvidenceService.from_env()
+    if service is None:
+        raise HTTPException(status_code=400, detail="Set ZETARIS_REST_URL and ZETARIS_API_KEY to query Zetaris")
+    return service.query(finding)
 
 
 def repository_for_fix(repository_path: str | None, relative_file: str) -> Path:
