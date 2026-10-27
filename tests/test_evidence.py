@@ -60,7 +60,7 @@ def test_rule_titles_and_model_titles_map_to_cwe_entries():
 
 
 def test_setup_sql_requests_every_mapped_cwe_entry():
-    text = (SETUP / "02_cwe.sql").read_text()
+    text = fill((SETUP / "02_cwe.sql").read_text())
     ids = text.split("/cwe/weakness/", 1)[1].split('"', 1)[0]
     assert sorted(int(item) for item in ids.split(",")) == CATALOG_CWE
 
