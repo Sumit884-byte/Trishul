@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "if [ -f apps/web/package-lock.json ]; then npm --prefix apps/web ci; else npm --prefix apps/web install; fi && npm --prefix apps/web run build",
+  "buildCommand": "WEB=apps/web; [ -f \"$WEB/package.json\" ] || WEB=../apps/web; if [ -f \"$WEB/package-lock.json\" ]; then npm --prefix \"$WEB\" ci; else npm --prefix \"$WEB\" install; fi && npm --prefix \"$WEB\" run build",
   "installCommand": "if [ -f api/requirements.txt ]; then python -m pip install -r api/requirements.txt; elif [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
