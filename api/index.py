@@ -3,11 +3,12 @@
 from pathlib import Path
 
 from apps.api.trishul.main import app
+from starlette.responses import PlainTextResponse
 from starlette.staticfiles import StaticFiles
 
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "apps" / "web" / "dist"
-static_app = StaticFiles(directory=str(WEB_DIST), html=True)
+static_app = StaticFiles(directory=str(WEB_DIST), html=True) if WEB_DIST.is_dir() else None
 
 
 class VercelPathMiddleware:
@@ -27,8 +28,11 @@ class VercelPathMiddleware:
             scope["raw_path"] = scope["path"].encode("utf-8")
         if scope["type"] == "http" and scope["path"].startswith("/api/"):
             await self.application(scope, receive, send)
-        else:
+        elif static_app is not None:
             await static_app(scope, receive, send)
+        else:
+            response = PlainTextResponse("Not found", status_code=404)
+            await response(scope, receive, send)
 
 
 app = VercelPathMiddleware(app)

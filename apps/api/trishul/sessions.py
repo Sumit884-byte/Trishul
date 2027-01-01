@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import os
 import sqlite3
+import tempfile
 from datetime import datetime, timezone
 
 from .schemas import FixSession
@@ -10,10 +12,21 @@ from .schemas import FixSession
 
 class SessionStore:
     def __init__(self, path: Path | None = None):
-        self.path = path or Path(".trishul") / "sessions.db"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.path) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS fix_sessions (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        if path is not None:
+            self.path = path
+        elif os.environ.get("VERCEL"):
+            self.path = Path(tempfile.gettempdir()) / "trishul" / "sessions.db"
+        else:
+            self.path = Path(".trishul") / "sessions.db"
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(self.path) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS fix_sessions (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        except OSError:
+            self.path = Path(tempfile.gettempdir()) / "trishul" / "sessions.db"
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(self.path) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS fix_sessions (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
 
     def save(self, session: FixSession) -> FixSession:
         session.updated_at = _now()
